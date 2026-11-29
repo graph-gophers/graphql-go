@@ -436,7 +436,7 @@ func (s *Schema) exec(ctx context.Context, queryString string, operationName str
 	}
 
 	validationFinish := s.validationTracer.TraceValidation(ctx)
-	errs := validation.Validate(s.schema, doc, variables, s.maxDepth, s.overlapPairLimit, s.validateDeprecated)
+	errs := validation.ValidateForOperation(s.schema, doc, variables, s.maxDepth, s.overlapPairLimit, s.validateDeprecated, operationName)
 	validationFinish(errs)
 	if len(errs) != 0 {
 		return &Response{Errors: errs}

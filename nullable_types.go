@@ -113,6 +113,20 @@ func (s *NullInt) UnmarshalGraphQL(input any) error {
 	case int32:
 		s.Value = &v
 		return nil
+	case int:
+		if int64(v) < math.MinInt32 || int64(v) > math.MaxInt32 {
+			return fmt.Errorf("not a 32-bit integer")
+		}
+		coerced := int32(v)
+		s.Value = &coerced
+		return nil
+	case int64:
+		if v < math.MinInt32 || v > math.MaxInt32 {
+			return fmt.Errorf("not a 32-bit integer")
+		}
+		coerced := int32(v)
+		s.Value = &coerced
+		return nil
 	case float64:
 		if v < math.MinInt32 || v > math.MaxInt32 || math.Trunc(v) != v {
 			return fmt.Errorf("not a 32-bit integer")

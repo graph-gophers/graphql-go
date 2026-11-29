@@ -2,6 +2,7 @@
 
 ## UNRELEASED
 
+* [BUGFIX] Reject invalid built-in scalar variable values before execution, and accept integer variable values for ID.
 * [SECURITY] Limit variable value validation to 20 errors to reduce amplification from invalid inputs. If the limit is exceeded, validation stops and returns a final limit error.
 
 ## [v1.11.1](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.0) Release v1.11.0

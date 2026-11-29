@@ -2,6 +2,7 @@ package graphql
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 )
 
@@ -19,6 +20,15 @@ func (id *ID) UnmarshalGraphQL(input any) error {
 		*id = ID(input)
 	case int32:
 		*id = ID(strconv.Itoa(int(input)))
+	case int:
+		*id = ID(strconv.Itoa(input))
+	case int64:
+		*id = ID(strconv.FormatInt(input, 10))
+	case float64:
+		if math.IsNaN(input) || math.IsInf(input, 0) || math.Trunc(input) != input {
+			return fmt.Errorf("wrong value for ID: %v", input)
+		}
+		*id = ID(strconv.FormatFloat(input, 'f', -1, 64))
 	default:
 		err = fmt.Errorf("wrong type for ID: %T", input)
 	}
