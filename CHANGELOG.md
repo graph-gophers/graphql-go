@@ -1,11 +1,12 @@
 # CHANGELOG
 
-## UNRELEASED
+## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
-* [BUGFIX] Reject invalid built-in scalar variable values before execution, and accept integer variable values for ID.
+* [SECURITY] Prevent input error amplification from invalid built-in scalar variables by rejecting them before execution.
 * [SECURITY] Limit variable value validation to 20 errors to reduce amplification from invalid inputs. If the limit is exceeded, validation stops and returns a final limit error.
+* [SECURITY] Limit nested directive arguments during parsing to prevent uncatchable stack-overflow crashes from crafted queries.
 
-## [v1.11.1](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.0) Release v1.11.0
+## [v1.11.1](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.1) Release v1.11.1
 
 * [SECURITY] Limit overlapping field validation to 100,000 pair comparisons per document by default and stop promptly when the limit is exceeded to prevent memory exhaustion. `OverlapValidationLimit(0)` and negative values now select the default; use a large value such as `math.MaxInt` for effectively no limit.
 * [IMPROVEMENT] Reduce the memory needed to return large scalars. Values of 64KiB or more are no longer copied into every enclosing field's buffer, and large strings are escaped once, directly into the response. Returning a 16MiB string nested three fields deep now allocates about the size of the response instead of 7-8x that. Output stays byte-identical to `json.Marshal`.

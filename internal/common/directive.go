@@ -10,7 +10,11 @@ func ParseDirectives(l *Lexer, constOnly bool) ast.DirectiveList {
 		d.Name = l.ConsumeIdentWithLoc()
 		d.Name.Loc.Column--
 		if l.Peek() == '(' {
+			// ParseArgumentList can recurse back into ParseDirectives when an
+			// argument value has directives, so count this nesting explicitly.
+			l.Descend()
 			d.Arguments = ParseArgumentList(l, constOnly)
+			l.Ascend()
 		}
 		directives = append(directives, d)
 	}

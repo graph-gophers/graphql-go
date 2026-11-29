@@ -27,7 +27,7 @@ type Lexer struct {
 	depth                 int
 }
 
-// MaxParserDepth is the maximum depth of nested selection sets, inline fragments, list literals, object literals, and list types that the parser will accept. This limit is in place to prevent stack overflows.
+// MaxParserDepth is the maximum depth of nested selection sets, inline fragments, list literals, object literals, directive arguments, and list types that the parser will accept. This limit is in place to prevent stack overflows.
 const MaxParserDepth = 1000
 
 type Ident struct {

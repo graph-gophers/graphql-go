@@ -151,6 +151,15 @@ func TestParseNestingDepth(t *testing.T) {
 			query: nestedObjectLiteral(common.MaxParserDepth),
 		},
 		{
+			name:  "directive argument nesting at limit",
+			query: nestedDirectiveArguments(common.MaxParserDepth - 1),
+			valid: true,
+		},
+		{
+			name:  "directive argument nesting above limit",
+			query: nestedDirectiveArguments(common.MaxParserDepth),
+		},
+		{
 			name:  "list type at limit",
 			query: nestedListType(common.MaxParserDepth),
 			valid: true,
@@ -194,6 +203,10 @@ func nestedListLiteral(depth int) string {
 
 func nestedObjectLiteral(depth int) string {
 	return "{field(value:" + strings.Repeat("{value:", depth) + "1" + strings.Repeat("}", depth) + ")}"
+}
+
+func nestedDirectiveArguments(depth int) string {
+	return "{field(a:0" + strings.Repeat(" @d(a:0", depth) + strings.Repeat(")", depth+1) + "}"
 }
 
 func nestedListType(depth int) string {
