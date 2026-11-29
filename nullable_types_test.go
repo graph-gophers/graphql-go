@@ -42,9 +42,9 @@ func TestNullID_UnmarshalGraphQL(t *testing.T) {
 				wantErr: "wrong type for ID: bool",
 			},
 			{
-				name:    "int",
-				args:    args{input: 1},
-				wantErr: "wrong type for ID: int",
+				name:    "fractional",
+				args:    args{input: 1.5},
+				wantErr: "wrong value for ID: 1.5",
 			},
 		}
 
@@ -76,6 +76,9 @@ func TestNullID_UnmarshalGraphQL(t *testing.T) {
 			},
 			wantEq: ref,
 		},
+		{name: "int", args: args{input: 1234}, wantEq: ref},
+		{name: "int64", args: args{input: int64(1234)}, wantEq: ref},
+		{name: "float64", args: args{input: float64(1234)}, wantEq: ref},
 	}
 
 	for _, tt := range tests {
@@ -150,6 +153,7 @@ func TestNullInt_UnmarshalGraphQL(t *testing.T) {
 				},
 				wantErr: "not a 32-bit integer",
 			},
+			{name: "int64 out of range", args: args{input: int64(math.MaxInt32) + 1}, wantErr: "not a 32-bit integer"},
 		}
 
 		for _, tt := range tests {
@@ -187,6 +191,8 @@ func TestNullInt_UnmarshalGraphQL(t *testing.T) {
 			},
 			wantEq: ref,
 		},
+		{name: "int", args: args{input: int(good)}, wantEq: ref},
+		{name: "int64", args: args{input: int64(good)}, wantEq: ref},
 	}
 
 	for _, tt := range tests {

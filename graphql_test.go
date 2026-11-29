@@ -7673,3 +7673,292 @@ func TestRootOperations_mustBeDifferentTypes(t *testing.T) {
 		})
 	}
 }
+
+type scalarVariableResolver struct {
+	calls atomic.Int32
+}
+
+func (r *scalarVariableResolver) Side() string {
+	r.calls.Add(1)
+	return "side"
+}
+
+func (r *scalarVariableResolver) Int(args struct{ Value *int32 }) *int32 {
+	r.calls.Add(1)
+	return args.Value
+}
+
+func (r *scalarVariableResolver) NullInt(args struct{ Value graphql.NullInt }) *int32 {
+	r.calls.Add(1)
+	return args.Value.Value
+}
+
+func (r *scalarVariableResolver) Float(args struct{ Value *float64 }) *float64 {
+	r.calls.Add(1)
+	return args.Value
+}
+
+func (r *scalarVariableResolver) String(args struct{ Value *string }) *string {
+	r.calls.Add(1)
+	return args.Value
+}
+
+func (r *scalarVariableResolver) Boolean(args struct{ Value *bool }) *bool {
+	r.calls.Add(1)
+	return args.Value
+}
+
+func (r *scalarVariableResolver) ID(args struct{ Value *graphql.ID }) *graphql.ID {
+	r.calls.Add(1)
+	return args.Value
+}
+
+func (r *scalarVariableResolver) List(args struct{ Value []int32 }) []int32 {
+	r.calls.Add(1)
+	return args.Value
+}
+
+func (r *scalarVariableResolver) Object(args struct{ Value struct{ Values []int32 } }) []int32 {
+	r.calls.Add(1)
+	return args.Value.Values
+}
+
+func TestVariableCoercion_BuiltInScalars(t *testing.T) {
+	r := &scalarVariableResolver{}
+	q := `
+	type Query {
+		side: String!
+		int(value: Int): Int
+		nullInt(value: Int): Int
+		float(value: Float): Float
+		string(value: String): String
+		boolean(value: Boolean): Boolean
+		id(value: ID): ID
+		list(value: [Int!]!): [Int!]!
+		object(value: Input!): [Int!]!
+	}
+	input Input { values: [Int!]! }
+	`
+	schema := graphql.MustParseSchema(q, r)
+	const (
+		intQuery     = `query($v: Int) { side int(value: $v) }`
+		nullIntQuery = `query($v: Int) { side nullInt(value: $v) }`
+		floatQuery   = `query($v: Float) { side float(value: $v) }`
+		stringQuery  = `query($v: String) { side string(value: $v) }`
+		booleanQuery = `query($v: Boolean) { side boolean(value: $v) }`
+		idQuery      = `query($v: ID) { side id(value: $v) }`
+		listQuery    = `query($v: [Int!]!) { side list(value: $v) }`
+		objectQuery  = `query($v: Input!) { side object(value: $v) }`
+	)
+	variableError := func(message string) []*gqlerrors.QueryError {
+		return []*gqlerrors.QueryError{{
+			Message:   message,
+			Locations: []gqlerrors.Location{{Line: 1, Column: 7}},
+			Rule:      "VariablesOfCorrectType",
+		}}
+	}
+
+	t.Run("invalid", func(t *testing.T) {
+		r.calls.Store(0)
+		gqltesting.RunTests(t, []*gqltesting.Test{
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": "1"},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Int\", found string."),
+			},
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": 1.5},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Int\", found float64."),
+			},
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": int64(math.MaxInt32) + 1},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Int\", found int64."),
+			},
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": math.NaN()},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Int\", found float64."),
+			},
+			{
+				Schema: schema, Query: floatQuery, Variables: map[string]any{"v": "1"},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Float\", found string."),
+			},
+			{
+				Schema: schema, Query: floatQuery, Variables: map[string]any{"v": math.Inf(-1)},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Float\", found float64."),
+			},
+			{
+				Schema: schema, Query: floatQuery, Variables: map[string]any{"v": math.NaN()},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Float\", found float64."),
+			},
+			{
+				Schema: schema, Query: stringQuery, Variables: map[string]any{"v": 65},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"String\", found int."),
+			},
+			{
+				Schema: schema, Query: booleanQuery, Variables: map[string]any{"v": "true"},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Boolean\", found string."),
+			},
+			{
+				Schema: schema, Query: idQuery, Variables: map[string]any{"v": true},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"ID\", found bool."),
+			},
+			{
+				Schema: schema, Query: idQuery, Variables: map[string]any{"v": 1.5},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"ID\", found float64."),
+			},
+			{
+				Schema: schema, Query: idQuery, Variables: map[string]any{"v": math.Inf(1)},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"ID\", found float64."),
+			},
+			{
+				Schema: schema, Query: listQuery, Variables: map[string]any{"v": []any{1, "bad"}},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value at \"v[1]\".\nExpected type \"Int\", found string."),
+			},
+			{
+				Schema: schema, Query: listQuery, Variables: map[string]any{"v": []any{nil}},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value null at \"v[0]\".\nExpected type \"Int!\", found null."),
+			},
+			{
+				Schema: schema, Query: listQuery, Variables: map[string]any{"v": "bad"},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value.\nExpected type \"Int\", found string."),
+			},
+			{
+				Schema: schema, Query: objectQuery, Variables: map[string]any{"v": map[string]any{"values": []any{1, "bad"}}},
+				ExpectedErrors: variableError("Variable \"v\" has invalid value at \"v.values[1]\".\nExpected type \"Int\", found string."),
+			},
+		})
+		if calls := r.calls.Load(); calls != 0 {
+			t.Fatalf("expected no resolver calls, got %d", calls)
+		}
+	})
+
+	t.Run("valid", func(t *testing.T) {
+		gqltesting.RunTests(t, []*gqltesting.Test{
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": int64(math.MinInt32)},
+				ExpectedResult: `{"side":"side","int":-2147483648}`,
+			},
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": float64(42)},
+				ExpectedResult: `{"side":"side","int":42}`,
+			},
+			{
+				Schema: schema, Query: nullIntQuery, Variables: map[string]any{"v": 42},
+				ExpectedResult: `{"side":"side","nullInt":42}`,
+			},
+			{
+				Schema: schema, Query: nullIntQuery, Variables: map[string]any{"v": int64(42)},
+				ExpectedResult: `{"side":"side","nullInt":42}`,
+			},
+			{
+				Schema: schema, Query: floatQuery, Variables: map[string]any{"v": 42},
+				ExpectedResult: `{"side":"side","float":42}`,
+			},
+			{
+				Schema: schema, Query: floatQuery, Variables: map[string]any{"v": 1.5},
+				ExpectedResult: `{"side":"side","float":1.5}`,
+			},
+			{
+				Schema: schema, Query: stringQuery, Variables: map[string]any{"v": "hello"},
+				ExpectedResult: `{"side":"side","string":"hello"}`,
+			},
+			{
+				Schema: schema, Query: booleanQuery, Variables: map[string]any{"v": true},
+				ExpectedResult: `{"side":"side","boolean":true}`,
+			},
+			{
+				Schema: schema, Query: idQuery, Variables: map[string]any{"v": "abc"},
+				ExpectedResult: `{"side":"side","id":"abc"}`,
+			},
+			{
+				Schema: schema, Query: idQuery, Variables: map[string]any{"v": float64(42)},
+				ExpectedResult: `{"side":"side","id":"42"}`,
+			},
+			{
+				Schema: schema, Query: idQuery, Variables: map[string]any{"v": int64(2147483648)},
+				ExpectedResult: `{"side":"side","id":"2147483648"}`,
+			},
+			{
+				Schema: schema, Query: intQuery, Variables: map[string]any{"v": nil},
+				ExpectedResult: `{"side":"side","int":null}`,
+			},
+			{
+				Schema: schema, Query: nullIntQuery, Variables: map[string]any{"v": nil},
+				ExpectedResult: `{"side":"side","nullInt":null}`,
+			},
+			{
+				Schema: schema, Query: listQuery, Variables: map[string]any{"v": []any{float64(1), int32(2)}},
+				ExpectedResult: `{"side":"side","list":[1,2]}`,
+			},
+			{
+				Schema: schema, Query: listQuery, Variables: map[string]any{"v": float64(42)},
+				ExpectedResult: `{"side":"side","list":[42]}`,
+			},
+			{
+				Schema: schema, Query: objectQuery, Variables: map[string]any{"v": map[string]any{"values": float64(42)}},
+				ExpectedResult: `{"side":"side","object":[42]}`,
+			},
+		})
+	})
+}
+
+func TestVariableCoercion_SelectedOperation(t *testing.T) {
+	r := &scalarVariableResolver{}
+	sdl := `type Query { int(value: Int): Int, string(value: String): String }`
+	schema := graphql.MustParseSchema(sdl, r)
+	query := `query Number($v: Int) { int(value: $v) }
+		query Text($v: String) { string(value: $v) }`
+
+	gqltesting.RunTests(t, []*gqltesting.Test{
+		{
+			Schema: schema, Query: query, OperationName: "Number",
+			Variables: map[string]any{"v": 42}, ExpectedResult: `{"int":42}`,
+		},
+		{
+			Schema: schema, Query: query, OperationName: "Text",
+			Variables: map[string]any{"v": "ok"}, ExpectedResult: `{"string":"ok"}`,
+		},
+		{
+			Schema: schema, Query: query, OperationName: "Number",
+			Variables: map[string]any{"v": "bad"},
+			ExpectedErrors: []*gqlerrors.QueryError{{
+				Message:   "Variable \"v\" has invalid value.\nExpected type \"Int\", found string.",
+				Locations: []gqlerrors.Location{{Line: 1, Column: 14}},
+				Rule:      "VariablesOfCorrectType",
+			}},
+		},
+	})
+	if calls := r.calls.Load(); calls != 2 {
+		t.Fatalf("expected two resolver calls for valid operations, got %d", calls)
+	}
+}
+
+func TestVariableCoercion_ScalarErrorLimit(t *testing.T) {
+	r := &scalarVariableResolver{}
+	schema := graphql.MustParseSchema(`type Query { list(value: [Int!]!): [Int!]! }`, r)
+	values := make([]any, 21)
+	for i := range values {
+		values[i] = "invalid"
+	}
+	expectedErrors := make([]*gqlerrors.QueryError, 0, 21)
+	for i := range 20 {
+		expectedErrors = append(expectedErrors, &gqlerrors.QueryError{
+			Message:   fmt.Sprintf("Variable \"v\" has invalid value at \"v[%d]\".\nExpected type \"Int\", found string.", i),
+			Locations: []gqlerrors.Location{{Line: 1, Column: 7}},
+			Rule:      "VariablesOfCorrectType",
+		})
+	}
+	expectedErrors = append(expectedErrors, &gqlerrors.QueryError{
+		Message:   "Too many validation errors, error limit reached. Validation aborted.",
+		Locations: []gqlerrors.Location{{Line: 1, Column: 7}},
+		Rule:      "MaxVariableValidationErrors",
+	})
+	gqltesting.RunTest(t, &gqltesting.Test{
+		Schema:         schema,
+		Query:          `query($v: [Int!]!) { list(value: $v) }`,
+		Variables:      map[string]any{"v": values},
+		ExpectedErrors: expectedErrors,
+	})
+	if calls := r.calls.Load(); calls != 0 {
+		t.Fatalf("expected no resolver calls, got %d", calls)
+	}
+}

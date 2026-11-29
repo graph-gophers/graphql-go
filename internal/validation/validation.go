@@ -100,6 +100,14 @@ func newContext(s *ast.Schema, doc *ast.ExecutableDefinition, maxDepth int, over
 }
 
 func Validate(s *ast.Schema, doc *ast.ExecutableDefinition, variables map[string]any, maxDepth int, overlapPairLimit int, validateDeprecated bool) []*errors.QueryError {
+	return validate(s, doc, variables, maxDepth, overlapPairLimit, validateDeprecated, "")
+}
+
+func ValidateForOperation(s *ast.Schema, doc *ast.ExecutableDefinition, variables map[string]any, maxDepth int, overlapPairLimit int, validateDeprecated bool, operationName string) []*errors.QueryError {
+	return validate(s, doc, variables, maxDepth, overlapPairLimit, validateDeprecated, operationName)
+}
+
+func validate(s *ast.Schema, doc *ast.ExecutableDefinition, variables map[string]any, maxDepth int, overlapPairLimit int, validateDeprecated bool, operationName string) []*errors.QueryError {
 	c := newContext(s, doc, maxDepth, overlapPairLimit, validateDeprecated)
 
 	opNames := make(nameSet, len(doc.Operations))
@@ -132,10 +140,12 @@ func Validate(s *ast.Schema, doc *ast.ExecutableDefinition, variables map[string
 			if !canBeInput(t) {
 				c.addErr(v.TypeLoc, "VariablesAreInputTypesRule", "Variable %q cannot be non-input type %q.", "$"+v.Name.Name, t)
 			}
-			if val, ok := variables[v.Name.Name]; ok || v.Default == nil {
-				validateValue(opc, v, val, t, v.Name.Name)
-				if c.variableErrorLimitHit {
-					return c.errs
+			if operationName == "" || op.Name.Name == operationName {
+				if val, ok := variables[v.Name.Name]; ok || v.Default == nil {
+					validateValue(opc, v, val, t, v.Name.Name)
+					if c.variableErrorLimitHit {
+						return c.errs
+					}
 				}
 			}
 
@@ -285,6 +295,10 @@ func validateValue(c *opContext, v *ast.InputValueDefinition, val any, t ast.Typ
 				return
 			}
 		}
+	case *ast.ScalarTypeDefinition:
+		if val != nil && !validScalarVariable(t.Name, val) {
+			c.addVariableErr(v.Loc, "Variable \"%s\" has invalid value%s.\nExpected type \"%s\", found %T.", v.Name.Name, at, t, val)
+		}
 	case *ast.EnumTypeDefinition:
 		if val == nil {
 			return
@@ -355,6 +369,45 @@ func validateValue(c *opContext, v *ast.InputValueDefinition, val any, t ast.Typ
 			}
 		}
 	}
+}
+
+func validScalarVariable(name string, val any) bool {
+	switch name {
+	case "Int":
+		switch v := val.(type) {
+		case int:
+			return int64(v) >= math.MinInt32 && int64(v) <= math.MaxInt32
+		case int32:
+			return true
+		case int64:
+			return v >= math.MinInt32 && v <= math.MaxInt32
+		case float64:
+			return v >= math.MinInt32 && v <= math.MaxInt32 && math.Trunc(v) == v
+		}
+	case "Float":
+		switch v := val.(type) {
+		case int, int32, int64:
+			return true
+		case float64:
+			return !math.IsNaN(v) && !math.IsInf(v, 0)
+		}
+	case "String":
+		_, ok := val.(string)
+		return ok
+	case "Boolean":
+		_, ok := val.(bool)
+		return ok
+	case "ID":
+		switch v := val.(type) {
+		case string, int, int32, int64:
+			return true
+		case float64:
+			return !math.IsNaN(v) && !math.IsInf(v, 0) && math.Trunc(v) == v
+		}
+	default:
+		return true
+	}
+	return false
 }
 
 // fragmentDepth identifies a fragment spread at a given depth.
