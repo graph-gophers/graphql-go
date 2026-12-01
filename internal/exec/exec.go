@@ -142,11 +142,18 @@ func (r *Request) execSelections(ctx context.Context, sels []selected.Selection,
 	collectFieldsToResolve(sels, s, resolver, &fields, make(map[string]*fieldToExec))
 
 	if async {
+		concurrency := cap(r.Limiter)
+		if concurrency <= 0 {
+			concurrency = 1
+		}
 		var wg sync.WaitGroup
 		wg.Add(len(fields))
+		sem := make(chan struct{}, concurrency)
 		for _, f := range fields {
+			sem <- struct{}{}
 			go func(f *fieldToExec) {
 				defer wg.Done()
+				defer func() { <-sem }()
 				defer r.handlePanic(ctx)
 				f.out = r.acquireBuffer()
 				execFieldSelection(ctx, r, s, f, &pathSegment{parent: path, value: f.field.Alias, loc: f.field.Loc}, true)

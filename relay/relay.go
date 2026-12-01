@@ -43,17 +43,38 @@ func UnmarshalSpec(id graphql.ID, v any) error {
 	return json.Unmarshal(s[i+1:], v)
 }
 
+// DefaultMaxBodyBytes is the default maximum HTTP request body size (1 MiB)
+// accepted by Handler when MaxBodyBytes is zero.
+const DefaultMaxBodyBytes = 1 << 20
+
 type Handler struct {
 	Schema *graphql.Schema
+
+	// MaxBodyBytes bounds the size of incoming HTTP request bodies.
+	// Zero uses DefaultMaxBodyBytes; a negative value disables the limit.
+	MaxBodyBytes int64
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	maxBytes := h.MaxBodyBytes
+	if maxBytes == 0 {
+		maxBytes = DefaultMaxBodyBytes
+	}
+	if maxBytes > 0 {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
+	}
+
 	var params struct {
 		Query         string         `json:"query"`
 		OperationName string         `json:"operationName"`
 		Variables     map[string]any `json:"variables"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&params); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}

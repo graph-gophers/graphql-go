@@ -278,6 +278,10 @@ func applyInterfaceFragment(r *Request, s *resolvable.Schema, e *resolvable.Obje
 		case *ast.InlineFragment:
 			if sel.On.Name != e.Name {
 				if _, ok := e.Interfaces[sel.On.Name]; !ok {
+					r.expanded++
+					if r.expanded > r.limit() {
+						panic(selectionLimitPanic{})
+					}
 					continue
 				}
 			}
@@ -286,6 +290,10 @@ func applyInterfaceFragment(r *Request, s *resolvable.Schema, e *resolvable.Obje
 			f := &r.Doc.Fragments.Get(sel.Name.Name).Fragment
 			if f.On.Name != e.Name {
 				if _, ok := e.Interfaces[f.On.Name]; !ok {
+					r.expanded++
+					if r.expanded > r.limit() {
+						panic(selectionLimitPanic{})
+					}
 					continue
 				}
 			}
