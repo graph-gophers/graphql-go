@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## [Unreleased]
+
+* [SECURITY] Bound HTTP request body size in `relay.Handler` to `DefaultMaxBodyBytes` (1 MiB) by default using `http.MaxBytesReader`, returning `413 Request Entity Too Large` when exceeded. Set `Handler.MaxBodyBytes` to override or use a negative value to disable the limit.
+
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
 * [SECURITY] Prevent input error amplification from invalid built-in scalar variables by rejecting them before execution.

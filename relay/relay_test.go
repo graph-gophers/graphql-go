@@ -34,3 +34,19 @@ func TestServeHTTP(t *testing.T) {
 		t.Fatalf("Invalid response. Expected [%s], but instead got [%s]", expectedResponse, actualResponse)
 	}
 }
+
+func TestServeHTTPMaxBodyBytes(t *testing.T) {
+	w := httptest.NewRecorder()
+	body := `{"query":"{ hero { name } }","variables":{"pad":"` + strings.Repeat("a", 256) + `"}}`
+	r := httptest.NewRequest("POST", "/graphql", strings.NewReader(body))
+	h := relay.Handler{
+		Schema:       starwarsSchema,
+		MaxBodyBytes: 64,
+	}
+
+	h.ServeHTTP(w, r)
+
+	if w.Code != 413 {
+		t.Fatalf("Expected status code 413 Request Entity Too Large, got %d (body: %s)", w.Code, w.Body.String())
+	}
+}

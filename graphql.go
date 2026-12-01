@@ -102,6 +102,7 @@ func (s *Schema) Clone(resolver any, opts ...SchemaOpt) (*Schema, error) {
 		panicHandler:             s.panicHandler,
 		allowIntrospection:       s.allowIntrospection,
 		maxQueryLength:           s.maxQueryLength,
+		maxSelections:            s.maxSelections,
 		maxPooledBufferCapacity:  s.maxPooledBufferCapacity,
 		maxDepth:                 s.maxDepth,
 		useStringDescriptions:    s.useStringDescriptions,
