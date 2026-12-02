@@ -2202,3 +2202,58 @@ func TestVariableNotAllowedInSchemaDirectiveArgument(t *testing.T) {
 		})
 	}
 }
+
+func TestExtendWithoutFieldsFollowedByExtend(t *testing.T) {
+	sdl := `
+		interface Greeting {
+			field: String
+		}
+		interface Farewell {
+			field: String
+			extra: String
+		}
+		type Hello implements Greeting {
+			field: String
+			extra: String
+		}
+		extend type Hello implements Farewell
+		extend type Hello {
+			newField: String
+		}
+	`
+	s, err := schema.ParseSchema(sdl, false)
+	if err != nil {
+		t.Fatalf("expected schema to parse successfully, got error: %v", err)
+	}
+	obj, ok := s.Types["Hello"].(*ast.ObjectTypeDefinition)
+	if !ok {
+		t.Fatal("type Hello not found")
+	}
+	// Hello should implement both Greeting and Farewell, not bogus names
+	// like "extend", "type", "Hello" that result from the parser consuming
+	// too many tokens in the implements clause.
+	expectedInterfaces := []string{"Greeting", "Farewell"}
+	if len(obj.InterfaceNames) != len(expectedInterfaces) {
+		t.Fatalf("expected %d interface names %v, got %d: %v",
+			len(expectedInterfaces), expectedInterfaces,
+			len(obj.InterfaceNames), obj.InterfaceNames)
+	}
+}
+
+func TestParseRejectsSpaceSeparatedInterfaces(t *testing.T) {
+	sdl := `
+		interface Wo {
+			field: String
+		}
+		interface rld {
+			field: String
+		}
+		type Hello implements Wo rld {
+			field: String
+		}
+	`
+	_, err := schema.ParseSchema(sdl, false)
+	if err == nil {
+		t.Fatal("expected syntax error: space-separated interfaces should require '&' separator")
+	}
+}
