@@ -103,6 +103,9 @@ func parseOperation(l *common.Lexer, opType ast.OperationType) *ast.OperationDef
 func parseFragment(l *common.Lexer) *ast.FragmentDefinition {
 	f := &ast.FragmentDefinition{}
 	f.Name = l.ConsumeIdentWithLoc()
+	if f.Name.Name == "on" {
+		l.SyntaxErrorAt(`fragment name cannot be "on"`, f.Name.Loc)
+	}
 	l.ConsumeKeyword("on")
 	f.On = ast.TypeName{Ident: l.ConsumeIdentWithLoc()}
 	f.Directives = common.ParseDirectives(l, false)
