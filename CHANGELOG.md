@@ -6,6 +6,7 @@
 * [SECURITY] Bound HTTP request body size in `relay.Handler` to `DefaultMaxBodyBytes` (1 MiB) by default using `http.MaxBytesReader`, returning `413 Request Entity Too Large` when exceeded. Set `Handler.MaxBodyBytes` to override or use a negative value to disable the limit.
 * [BUGFIX] Support `extend type` object extensions without a field block (adding only interfaces or directives) per the GraphQL spec.
 * [BUGFIX] Return implemented interfaces (or `[]` when none) from `__Type.interfaces` introspection for `INTERFACE` types instead of `null`.
+* [BUGFIX] Include `specifiedByURL` on `__Type` in `Schema.ToJSON()` introspection output (adds `"specifiedByURL"` to serialized type entries, which may require updating existing introspection snapshot tests).
 
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 

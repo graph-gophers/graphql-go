@@ -8122,3 +8122,52 @@ func TestInterfaceInheritanceIntrospection(t *testing.T) {
 		},
 	})
 }
+
+func TestToJSON_IncludesSpecifiedByURL(t *testing.T) {
+	t.Parallel()
+
+	schema := graphql.MustParseSchema(`
+		schema {
+			query: Query
+		}
+		type Query {
+			hello: String
+		}
+		scalar UUID @specifiedBy(
+			url: "https://tools.ietf.org/html/rfc4122"
+		)
+	`, nil)
+
+	j, err := schema.ToJSON()
+	if err != nil {
+		t.Fatalf("ToJSON failed: %s", err)
+	}
+
+	// Parse the ToJSON output and verify that the UUID scalar type has the
+	// specifiedByURL field populated with the URL from the @specifiedBy directive.
+	var result struct {
+		Schema struct {
+			Types []struct {
+				Kind           string  `json:"kind"`
+				Name           string  `json:"name"`
+				SpecifiedByURL *string `json:"specifiedByURL"`
+			} `json:"types"`
+		} `json:"__schema"`
+	}
+	if err := json.Unmarshal(j, &result); err != nil {
+		t.Fatalf("failed to unmarshal ToJSON output: %s", err)
+	}
+
+	for _, typ := range result.Schema.Types {
+		if typ.Name == "UUID" {
+			if typ.SpecifiedByURL == nil {
+				t.Fatal("specifiedByURL is nil for UUID scalar in ToJSON output, expected \"https://tools.ietf.org/html/rfc4122\"")
+			}
+			if *typ.SpecifiedByURL != "https://tools.ietf.org/html/rfc4122" {
+				t.Fatalf("specifiedByURL = %q, want %q", *typ.SpecifiedByURL, "https://tools.ietf.org/html/rfc4122")
+			}
+			return
+		}
+	}
+	t.Fatal("UUID scalar type not found in ToJSON output")
+}
