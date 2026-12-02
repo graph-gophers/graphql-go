@@ -2311,3 +2311,136 @@ func TestEnumValuesMustNotBeNamedTrueFalseNull(t *testing.T) {
 		}
 	})
 }
+
+func TestDuplicateOperationTypesInSchemaDefinition(t *testing.T) {
+	tests := []struct {
+		name string
+		sdl  string
+	}{
+		{
+			name: "Duplicate query type in schema definition",
+			sdl: `
+			schema {
+				query: Hello
+				query: Yellow
+			}
+
+			type Hello {
+				bar: String
+			}
+
+			type Yellow {
+				isColor: Boolean
+			}
+			`,
+		},
+		{
+			name: "Duplicate mutation type in schema definition",
+			sdl: `
+			schema {
+				query: Hello
+				mutation: Hello
+				mutation: Yellow
+			}
+
+			type Hello {
+				bar: String
+			}
+
+			type Yellow {
+				isColor: Boolean
+			}
+			`,
+		},
+		{
+			name: "Duplicate subscription type in schema definition",
+			sdl: `
+			schema {
+				query: Hello
+				subscription: Hello
+				subscription: Yellow
+			}
+
+			type Hello {
+				bar: String
+			}
+
+			type Yellow {
+				isColor: Boolean
+			}
+			`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := schema.ParseSchema(tt.sdl, false)
+			if err == nil {
+				t.Fatal("expected error for duplicate operation type in schema definition, but got none")
+			}
+		})
+	}
+}
+
+func TestDuplicateOperationTypesInSchemaExtension(t *testing.T) {
+	tests := []struct {
+		name string
+		sdl  string
+	}{
+		{
+			name: "Schema extension redefines existing query type",
+			sdl: `
+			schema {
+				query: Hello
+			}
+
+			type Hello {
+				bar: String
+			}
+
+			type Yellow {
+				isColor: Boolean
+			}
+
+			extend schema {
+				query: Yellow
+			}
+			`,
+		},
+		{
+			name: "Multiple schema extensions define same operation type",
+			sdl: `
+			schema {
+				query: Hello
+			}
+
+			type Hello {
+				bar: String
+			}
+
+			type Mutation1 {
+				doSomething: String
+			}
+
+			type Mutation2 {
+				doSomethingElse: String
+			}
+
+			extend schema {
+				mutation: Mutation1
+			}
+
+			extend schema {
+				mutation: Mutation2
+			}
+			`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := schema.ParseSchema(tt.sdl, false)
+			if err == nil {
+				t.Fatal("expected error for duplicate operation type in schema extension, but got none")
+			}
+		})
+	}
+}

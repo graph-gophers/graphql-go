@@ -825,15 +825,7 @@ func parseSchema(s *ast.Schema, l *common.Lexer) {
 			s.Loc = l.Location()
 			s.Desc = desc
 			s.SchemaDefinition.Directives = common.ParseDirectives(l, true)
-			l.ConsumeToken('{')
-			for l.Peek() != '}' {
-
-				name := l.ConsumeIdent()
-				l.ConsumeToken(':')
-				typ := l.ConsumeIdent()
-				s.EntryPointNames[name] = typ
-			}
-			l.ConsumeToken('}')
+			parseSchemaOperationTypes(s, l)
 
 		case "type":
 			obj := parseObjectDef(l)
@@ -1044,6 +1036,20 @@ func parseDirectiveDef(l *common.Lexer) *ast.DirectiveDefinition {
 	return d
 }
 
+func parseSchemaOperationTypes(s *ast.Schema, l *common.Lexer) {
+	l.ConsumeToken('{')
+	for l.Peek() != '}' {
+		ident := l.ConsumeIdentWithLoc()
+		l.ConsumeToken(':')
+		typ := l.ConsumeIdent()
+		if _, ok := s.EntryPointNames[ident.Name]; ok {
+			l.SyntaxErrorAt(fmt.Sprintf("there can be only one %q type in schema", ident.Name), ident.Loc)
+		}
+		s.EntryPointNames[ident.Name] = typ
+	}
+	l.ConsumeToken('}')
+}
+
 func parseExtension(s *ast.Schema, l *common.Lexer) {
 	loc := l.Location()
 	switch x := l.ConsumeIdent(); x {
@@ -1051,14 +1057,7 @@ func parseExtension(s *ast.Schema, l *common.Lexer) {
 		s.Present = true
 		s.SchemaDefinition.Directives = append(s.SchemaDefinition.Directives, common.ParseDirectives(l, true)...)
 		if l.Peek() == '{' { // in schema extensions the body is optional
-			l.ConsumeToken('{')
-			for l.Peek() != '}' {
-				name := l.ConsumeIdent()
-				l.ConsumeToken(':')
-				typ := l.ConsumeIdent()
-				s.EntryPointNames[name] = typ
-			}
-			l.ConsumeToken('}')
+			parseSchemaOperationTypes(s, l)
 		}
 
 	case "type":
