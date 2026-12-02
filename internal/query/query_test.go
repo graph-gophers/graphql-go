@@ -319,4 +319,3 @@ func TestFragmentNameMustNotBeOn(t *testing.T) {
 		})
 	}
 }
-
