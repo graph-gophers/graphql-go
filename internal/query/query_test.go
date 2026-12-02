@@ -302,3 +302,20 @@ func TestParseBlockStringEscapedTripleQuote(t *testing.T) {
 		})
 	}
 }
+
+func TestFragmentNameMustNotBeOn(t *testing.T) {
+	t.Parallel()
+
+	for _, q := range []string{
+		`fragment on on Query { id }`,
+		`fragment on on on { id }`,
+	} {
+		t.Run(q, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := query.Parse(q); err == nil {
+				t.Fatalf("Parse(%q): expected syntax error, got nil", q)
+			}
+		})
+	}
+}

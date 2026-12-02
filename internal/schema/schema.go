@@ -903,10 +903,6 @@ func parseObjectDef(l *common.Lexer) *ast.ObjectTypeDefinition {
 func parseObject(l *common.Lexer, isExtension bool) *ast.ObjectTypeDefinition {
 	object := &ast.ObjectTypeDefinition{Loc: l.Location(), Name: l.ConsumeIdent()}
 
-	if l.Peek() == '@' {
-		object.Directives = append(object.Directives, common.ParseDirectives(l, true)...)
-	}
-
 	if l.PeekIdent() == "implements" {
 		l.ConsumeKeyword("implements")
 		if l.Peek() == '&' {
@@ -998,6 +994,10 @@ func parseEnumDef(l *common.Lexer) *ast.EnumTypeDefinition {
 			Loc:        l.Location(),
 			EnumValue:  l.ConsumeIdent(),
 			Directives: common.ParseDirectives(l, true),
+		}
+		switch v.EnumValue {
+		case "true", "false", "null":
+			l.SyntaxErrorAt(fmt.Sprintf("enum value %q is reserved and cannot be used", v.EnumValue), v.Loc)
 		}
 
 		enum.EnumValuesDefinition = append(enum.EnumValuesDefinition, v)
