@@ -7146,6 +7146,65 @@ func TestFragmentExpansionLimit(t *testing.T) {
 	})
 }
 
+type siblingDepRoot struct {
+	bDone chan struct{}
+	once  sync.Once
+}
+
+func (r *siblingDepRoot) A(ctx context.Context) *siblingDepChild {
+	return &siblingDepChild{bDone: r.bDone}
+}
+
+func (r *siblingDepRoot) B(ctx context.Context) string {
+	r.once.Do(func() {
+		close(r.bDone)
+	})
+	return "b"
+}
+
+type siblingDepChild struct {
+	bDone chan struct{}
+}
+
+func (c *siblingDepChild) Wait(ctx context.Context) string {
+	select {
+	case <-c.bDone:
+		return "ok"
+	case <-ctx.Done():
+		return "cancelled"
+	}
+}
+
+func TestExecSelectionsSiblingDependency(t *testing.T) {
+	t.Parallel()
+
+	resolver := &siblingDepRoot{
+		bDone: make(chan struct{}),
+	}
+	schema := graphql.MustParseSchema(`
+		schema { query: Query }
+		type Query { a: Child! b: String! }
+		type Child { wait: String! }
+	`, resolver, graphql.MaxParallelism(2))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+
+	done := make(chan *graphql.Response, 1)
+	go func() {
+		done <- schema.Exec(ctx, `query { a { wait } b }`, "", nil)
+	}()
+
+	select {
+	case resp := <-done:
+		if len(resp.Errors) != 0 {
+			t.Fatalf("unexpected errors: %v", resp.Errors)
+		}
+	case <-ctx.Done():
+		t.Fatal("deadlock: sibling resolver b was not scheduled while child resolver a.wait waited")
+	}
+}
+
 type emptyDescResolver struct{}
 
 func (r *emptyDescResolver) SomeField(args struct{ SomeArg *string }) *string {
