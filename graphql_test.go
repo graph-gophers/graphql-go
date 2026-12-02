@@ -8171,3 +8171,106 @@ func TestToJSON_IncludesSpecifiedByURL(t *testing.T) {
 	}
 	t.Fatal("UUID scalar type not found in ToJSON output")
 }
+
+type testFaultyScalar struct{}
+
+func (testFaultyScalar) ImplementsGraphQLType(name string) bool {
+	return name == "FaultyScalar"
+}
+
+func (f *testFaultyScalar) UnmarshalGraphQL(input any) error {
+	return &testFaultyScalarError{
+		message: "FaultyScalarErrorMessage",
+		code:    "FaultyScalarErrorExtensionCode",
+	}
+}
+
+type testFaultyScalarError struct {
+	message string
+	code    string
+}
+
+func (e *testFaultyScalarError) Error() string {
+	return e.message
+}
+
+func (e *testFaultyScalarError) Extensions() map[string]any {
+	return map[string]any{"code": e.code}
+}
+
+type testFaultyScalarInput struct {
+	Scalar testFaultyScalar
+}
+
+type testFaultyScalarResolver struct{}
+
+func (r *testFaultyScalarResolver) Field(args struct{ Input testFaultyScalar }) string {
+	return "ok"
+}
+
+func (r *testFaultyScalarResolver) Nested(args struct{ Input testFaultyScalarInput }) string {
+	return "ok"
+}
+
+func TestFaultyScalarErrorExtensionsPropagation(t *testing.T) {
+	schema := graphql.MustParseSchema(`
+		scalar FaultyScalar
+
+		input FaultyScalarInput {
+			scalar: FaultyScalar!
+		}
+
+		schema {
+			query: Query
+		}
+
+		type Query {
+			field(input: FaultyScalar!): String!
+			nested(input: FaultyScalarInput!): String!
+		}
+	`, &testFaultyScalarResolver{})
+
+	tests := []struct {
+		name    string
+		query   string
+		vars    map[string]any
+		wantMsg string
+	}{
+		{
+			name:    "direct argument",
+			query:   `query ($input: FaultyScalar!) { field(input: $input) }`,
+			vars:    map[string]any{"input": "some value"},
+			wantMsg: `"input" of type "FaultyScalar!": FaultyScalarErrorMessage`,
+		},
+		{
+			name:    "nested input object",
+			query:   `query ($input: FaultyScalarInput!) { nested(input: $input) }`,
+			vars:    map[string]any{"input": map[string]any{"scalar": "some value"}},
+			wantMsg: `"input" of type "FaultyScalarInput!": "scalar" of type "FaultyScalar!": FaultyScalarErrorMessage`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := schema.Exec(context.Background(), tt.query, "", tt.vars)
+
+			if len(result.Errors) == 0 {
+				t.Fatal("expected errors from faulty scalar, got none")
+			}
+
+			err := result.Errors[0]
+			if err.Message != tt.wantMsg {
+				t.Fatalf("expected error message %q, got %q", tt.wantMsg, err.Message)
+			}
+
+			if err.Extensions == nil {
+				t.Fatal("expected error extensions to be preserved from custom scalar error, got nil")
+			}
+
+			code, ok := err.Extensions["code"]
+			if !ok || code != "FaultyScalarErrorExtensionCode" {
+				t.Fatalf("expected extension code %q, got %v", "FaultyScalarErrorExtensionCode", code)
+			}
+		})
+	}
+}
