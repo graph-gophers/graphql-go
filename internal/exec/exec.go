@@ -148,22 +148,34 @@ func (r *Request) execSelections(ctx context.Context, sels []selected.Selection,
 		}
 		var wg sync.WaitGroup
 		wg.Add(len(fields))
-		sem := make(chan struct{}, concurrency)
+		var sem chan struct{}
+		if len(fields) > concurrency {
+			sem = make(chan struct{}, concurrency)
+		}
 		for _, f := range fields {
-			sem <- struct{}{}
-			go func(f *fieldToExec) {
+			var releaseSem func()
+			if sem != nil {
+				sem <- struct{}{}
+				var releaseOnce sync.Once
+				releaseSem = func() {
+					releaseOnce.Do(func() { <-sem })
+				}
+			}
+			go func(f *fieldToExec, releaseSem func()) {
 				defer wg.Done()
-				defer func() { <-sem }()
+				if releaseSem != nil {
+					defer releaseSem()
+				}
 				defer r.handlePanic(ctx)
 				f.out = r.acquireBuffer()
-				execFieldSelection(ctx, r, s, f, &pathSegment{parent: path, value: f.field.Alias, loc: f.field.Loc}, true)
-			}(f)
+				execFieldSelection(ctx, r, s, f, &pathSegment{parent: path, value: f.field.Alias, loc: f.field.Loc}, true, releaseSem)
+			}(f, releaseSem)
 		}
 		wg.Wait()
 	} else {
 		for _, f := range fields {
 			f.out = r.acquireBuffer()
-			execFieldSelection(ctx, r, s, f, &pathSegment{parent: path, value: f.field.Alias, loc: f.field.Loc}, true)
+			execFieldSelection(ctx, r, s, f, &pathSegment{parent: path, value: f.field.Alias, loc: f.field.Loc}, true, nil)
 		}
 	}
 
@@ -249,7 +261,7 @@ func typeOf(tf *selected.TypenameField, resolver reflect.Value) string {
 	return ""
 }
 
-func execFieldSelection(ctx context.Context, r *Request, s *resolvable.Schema, f *fieldToExec, path *pathSegment, applyLimiter bool) {
+func execFieldSelection(ctx context.Context, r *Request, s *resolvable.Schema, f *fieldToExec, path *pathSegment, applyLimiter bool, releaseSlot func()) {
 	if applyLimiter {
 		r.Limiter <- struct{}{}
 	}
@@ -299,6 +311,9 @@ func execFieldSelection(ctx context.Context, r *Request, s *resolvable.Schema, f
 
 	if applyLimiter {
 		<-r.Limiter
+	}
+	if releaseSlot != nil {
+		releaseSlot()
 	}
 
 	if err != nil {
