@@ -897,31 +897,38 @@ func parseSchema(s *ast.Schema, l *common.Lexer) {
 }
 
 func parseObjectDef(l *common.Lexer) *ast.ObjectTypeDefinition {
+	return parseObject(l, false)
+}
+
+func parseObject(l *common.Lexer, isExtension bool) *ast.ObjectTypeDefinition {
 	object := &ast.ObjectTypeDefinition{Loc: l.Location(), Name: l.ConsumeIdent()}
 
-	for l.Peek() != '{' {
-		if l.Peek() == '@' {
-			object.Directives = common.ParseDirectives(l, true)
-			continue
-		}
+	if l.Peek() == '@' {
+		object.Directives = append(object.Directives, common.ParseDirectives(l, true)...)
+	}
 
-		if l.Peek() != scanner.Ident {
-			break
-		}
-
+	if l.PeekIdent() == "implements" {
 		l.ConsumeKeyword("implements")
+		if l.Peek() == '&' {
+			l.ConsumeToken('&')
+		}
+		object.InterfaceNames = append(object.InterfaceNames, l.ConsumeIdent())
 
-		for l.Peek() != '{' && l.Peek() != '@' {
-			if l.Peek() == '&' {
-				l.ConsumeToken('&')
-			}
-
+		for l.Peek() == '&' {
+			l.ConsumeToken('&')
 			object.InterfaceNames = append(object.InterfaceNames, l.ConsumeIdent())
 		}
 	}
-	l.ConsumeToken('{')
-	object.Fields = parseFieldsDef(l)
-	l.ConsumeToken('}')
+
+	if l.Peek() == '@' {
+		object.Directives = append(object.Directives, common.ParseDirectives(l, true)...)
+	}
+
+	if !isExtension || l.Peek() == '{' || (len(object.InterfaceNames) == 0 && len(object.Directives) == 0) {
+		l.ConsumeToken('{')
+		object.Fields = parseFieldsDef(l)
+		l.ConsumeToken('}')
+	}
 
 	return object
 }
@@ -1055,7 +1062,7 @@ func parseExtension(s *ast.Schema, l *common.Lexer) {
 		}
 
 	case "type":
-		obj := parseObjectDef(l)
+		obj := parseObject(l, true)
 		s.Extensions = append(s.Extensions, &ast.Extension{Type: obj, Loc: loc})
 
 	case "interface":

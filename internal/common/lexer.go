@@ -68,6 +68,13 @@ func (l *Lexer) Peek() rune {
 	return l.next
 }
 
+func (l *Lexer) PeekIdent() string {
+	if l.next != scanner.Ident {
+		return ""
+	}
+	return l.sc.TokenText()
+}
+
 // ConsumeWhitespace consumes whitespace and tokens equivalent to whitespace (e.g. commas and comments).
 //
 // Consumed comment characters will build the description for the next type or field encountered.

@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
+* [BREAKING] Require `&` between implemented interfaces on object types (`implements A & B`); legacy comma/space-separated `implements` lists are no longer accepted.
 * [SECURITY] Bound HTTP request body size in `relay.Handler` to `DefaultMaxBodyBytes` (1 MiB) by default using `http.MaxBytesReader`, returning `413 Request Entity Too Large` when exceeded. Set `Handler.MaxBodyBytes` to override or use a negative value to disable the limit.
+* [BUGFIX] Support `extend type` object extensions without a field block (adding only interfaces or directives) per the GraphQL spec.
 
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
