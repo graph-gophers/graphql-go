@@ -903,10 +903,6 @@ func parseObjectDef(l *common.Lexer) *ast.ObjectTypeDefinition {
 func parseObject(l *common.Lexer, isExtension bool) *ast.ObjectTypeDefinition {
 	object := &ast.ObjectTypeDefinition{Loc: l.Location(), Name: l.ConsumeIdent()}
 
-	if l.Peek() == '@' {
-		object.Directives = append(object.Directives, common.ParseDirectives(l, true)...)
-	}
-
 	if l.PeekIdent() == "implements" {
 		l.ConsumeKeyword("implements")
 		if l.Peek() == '&' {
