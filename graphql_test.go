@@ -2543,7 +2543,7 @@ func TestIntrospection(t *testing.T) {
 					"b": {
 						"name": "Character",
 						"kind": "INTERFACE",
-						"interfaces": null,
+						"interfaces": [],
 						"possibleTypes": [
 							{
 								"name": "Human"
@@ -8020,4 +8020,105 @@ func TestVariableCoercion_ScalarErrorLimit(t *testing.T) {
 	if calls := r.calls.Load(); calls != 0 {
 		t.Fatalf("expected no resolver calls, got %d", calls)
 	}
+}
+
+type interfaceInheritanceIntrospectionObj struct {
+	A string
+	B string
+}
+
+type interfaceInheritanceIntrospectionResolver struct{}
+
+func (r *interfaceInheritanceIntrospectionResolver) Obj() *interfaceInheritanceIntrospectionObj {
+	return &interfaceInheritanceIntrospectionObj{A: "hello", B: "world"}
+}
+
+func TestInterfaceInheritanceIntrospection(t *testing.T) {
+	schema := graphql.MustParseSchema(`
+		interface InterfaceA {
+			a: String!
+		}
+		interface InterfaceB implements InterfaceA {
+			a: String!
+			b: String!
+		}
+		type Obj implements InterfaceB & InterfaceA {
+			a: String!
+			b: String!
+		}
+		type Query {
+			obj: Obj
+		}
+	`, &interfaceInheritanceIntrospectionResolver{}, graphql.UseFieldResolvers())
+
+	gqltesting.RunTests(t, []*gqltesting.Test{
+		{
+			Schema: schema,
+			Query: `{
+				__type(name: "InterfaceB") {
+					kind
+					interfaces {
+						name
+					}
+				}
+			}`,
+			ExpectedResult: `{
+				"__type": {
+					"kind": "INTERFACE",
+					"interfaces": [{"name": "InterfaceA"}]
+				}
+			}`,
+		},
+		{
+			Schema: schema,
+			Query: `{
+				__type(name: "InterfaceA") {
+					kind
+					interfaces {
+						name
+					}
+				}
+			}`,
+			ExpectedResult: `{
+				"__type": {
+					"kind": "INTERFACE",
+					"interfaces": []
+				}
+			}`,
+		},
+		{
+			Schema: schema,
+			Query: `{
+				__type(name: "Obj") {
+					kind
+					interfaces {
+						name
+					}
+				}
+			}`,
+			ExpectedResult: `{
+				"__type": {
+					"kind": "OBJECT",
+					"interfaces": [{"name": "InterfaceB"}, {"name": "InterfaceA"}]
+				}
+			}`,
+		},
+		{
+			Schema: schema,
+			Query: `{
+				__type(name: "String") {
+					kind
+					interfaces {
+						name
+					}
+				}
+			}`,
+			ExpectedResult: `{
+				"__type": {
+					"kind": "SCALAR",
+					"interfaces": null
+				}
+			}`,
+		},
+	})
 }
