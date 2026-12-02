@@ -182,7 +182,7 @@
           }
         ],
         "inputFields": null,
-        "interfaces": null,
+        "interfaces": [],
         "kind": "INTERFACE",
         "name": "Admin",
         "possibleTypes": [
@@ -290,7 +290,7 @@
           }
         ],
         "inputFields": null,
-        "interfaces": null,
+        "interfaces": [],
         "kind": "INTERFACE",
         "name": "Person",
         "possibleTypes": [
