@@ -2444,3 +2444,96 @@ func TestDuplicateOperationTypesInSchemaExtension(t *testing.T) {
 		})
 	}
 }
+
+func TestInputFieldDefinitionDirectiveLocation(t *testing.T) {
+	tests := []struct {
+		name string
+		sdl  string
+		want error
+	}{
+		{
+			name: "directive with INPUT_FIELD_DEFINITION location should be accepted on input object fields",
+			sdl: `
+				directive @inputFieldOnly on INPUT_FIELD_DEFINITION
+
+				input MyInput {
+					field1: String @inputFieldOnly
+				}
+
+				type Query {
+					test(input: MyInput): String
+				}
+			`,
+		},
+		{
+			name: "directive with only ARGUMENT_DEFINITION location should not be accepted on input object fields",
+			sdl: `
+				directive @argOnly on ARGUMENT_DEFINITION
+
+				input MyInput {
+					field1: String @argOnly
+				}
+
+				type Query {
+					test(input: MyInput): String
+				}
+			`,
+			want: qerrors.Errorf(`invalid location "INPUT_FIELD_DEFINITION" for directive "argOnly" (must be one of [ARGUMENT_DEFINITION])`),
+		},
+		{
+			name: "directive with ARGUMENT_DEFINITION location should still work on field arguments",
+			sdl: `
+				directive @argOnly on ARGUMENT_DEFINITION
+
+				type Query {
+					test(name: String @argOnly): String
+				}
+			`,
+		},
+		{
+			name: "directive with both INPUT_FIELD_DEFINITION and ARGUMENT_DEFINITION should work on both",
+			sdl: `
+				directive @both on ARGUMENT_DEFINITION | INPUT_FIELD_DEFINITION
+
+				input MyInput {
+					field1: String @both
+				}
+
+				type Query {
+					test(name: String @both, input: MyInput): String
+				}
+			`,
+		},
+		{
+			name: "directive with INPUT_FIELD_DEFINITION and argument with default value on input field",
+			sdl: `
+				directive @intDir(a: Int!) on INPUT_FIELD_DEFINITION
+
+				input I {
+					i1: Int @intDir(a: 1)
+				}
+
+				type Query {
+					test(i: I): String
+				}
+			`,
+		},
+		{
+			name: "directive with only INPUT_FIELD_DEFINITION location should not be accepted on field arguments",
+			sdl: `
+				directive @inputFieldOnly on INPUT_FIELD_DEFINITION
+
+				type Query {
+					test(name: String @inputFieldOnly): String
+				}
+			`,
+			want: qerrors.Errorf(`invalid location "ARGUMENT_DEFINITION" for directive "inputFieldOnly" (must be one of [INPUT_FIELD_DEFINITION])`),
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parseSchema(t, tt.sdl, tt.want)
+		})
+	}
+}

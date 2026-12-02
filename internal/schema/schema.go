@@ -518,7 +518,7 @@ func resolveNamedType(s *ast.Schema, t ast.NamedType) error {
 		if len(t.Values) == 0 {
 			return errors.Errorf("input object type %q must define one or more fields", t.Name)
 		}
-		if err := resolveInputObject(s, t.Values); err != nil {
+		if err := resolveInputObject(s, t.Values, "INPUT_FIELD_DEFINITION"); err != nil {
 			return err
 		}
 		if err := resolveDirectives(s, t.Directives, "INPUT_OBJECT"); err != nil {
@@ -585,7 +585,7 @@ func resolveField(s *ast.Schema, f *ast.FieldDefinition) error {
 	if err := resolveDirectives(s, f.Directives, "FIELD_DEFINITION"); err != nil {
 		return err
 	}
-	return resolveInputObject(s, f.Arguments)
+	return resolveInputObject(s, f.Arguments, "ARGUMENT_DEFINITION")
 }
 
 func namedType(t ast.Type) ast.Type {
@@ -781,7 +781,7 @@ func validateConstValue(s *ast.Schema, value ast.Value, t ast.Type) string {
 	return fmt.Sprintf("expected value of type %q, found %s", t, value)
 }
 
-func resolveInputObject(s *ast.Schema, values ast.ArgumentsDefinition) error {
+func resolveInputObject(s *ast.Schema, values ast.ArgumentsDefinition, loc string) error {
 	for _, v := range values {
 		t, err := common.ResolveType(v.Type, s.Resolve)
 		if err != nil {
@@ -792,7 +792,7 @@ func resolveInputObject(s *ast.Schema, values ast.ArgumentsDefinition) error {
 		}
 		v.Type = t
 
-		if err := resolveDirectives(s, v.Directives, "ARGUMENT_DEFINITION"); err != nil {
+		if err := resolveDirectives(s, v.Directives, loc); err != nil {
 			return err
 		}
 
