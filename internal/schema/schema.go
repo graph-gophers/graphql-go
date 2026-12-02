@@ -999,6 +999,10 @@ func parseEnumDef(l *common.Lexer) *ast.EnumTypeDefinition {
 			EnumValue:  l.ConsumeIdent(),
 			Directives: common.ParseDirectives(l, true),
 		}
+		switch v.EnumValue {
+		case "true", "false", "null":
+			l.SyntaxErrorAt(fmt.Sprintf("enum value %q is reserved and cannot be used", v.EnumValue), v.Loc)
+		}
 
 		enum.EnumValuesDefinition = append(enum.EnumValuesDefinition, v)
 	}

@@ -2257,3 +2257,57 @@ func TestParseRejectsSpaceSeparatedInterfaces(t *testing.T) {
 		t.Fatal("expected syntax error: space-separated interfaces should require '&' separator")
 	}
 }
+
+func TestEnumValuesMustNotBeNamedTrueFalseNull(t *testing.T) {
+	tests := []struct {
+		name string
+		sdl  string
+	}{
+		{
+			name: "rejects enum value named true",
+			sdl:  `enum Status { true }`,
+		},
+		{
+			name: "rejects enum value named false",
+			sdl:  `enum Status { false }`,
+		},
+		{
+			name: "rejects enum value named null",
+			sdl:  `enum Status { null }`,
+		},
+		{
+			name: "rejects enum extension value named true",
+			sdl:  `enum Status { ACTIVE } extend enum Status { true }`,
+		},
+		{
+			name: "rejects enum extension value named false",
+			sdl:  `enum Status { ACTIVE } extend enum Status { false }`,
+		},
+		{
+			name: "rejects enum extension value named null",
+			sdl:  `enum Status { ACTIVE } extend enum Status { null }`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := schema.ParseSchema(tt.sdl, false)
+			if err == nil {
+				t.Fatal("expected an error when using a reserved name as an enum value, but got nil")
+			}
+		})
+	}
+
+	t.Run("allows case-sensitive variants and non-enum uses of true, false, null", func(t *testing.T) {
+		sdl := `
+			enum Status { TRUE FALSE NULL }
+			type Query {
+				true: Status
+				false: Status
+				null: Status
+			}
+		`
+		if _, err := schema.ParseSchema(sdl, false); err != nil {
+			t.Fatalf("expected schema to parse, got error: %v", err)
+		}
+	})
+}
