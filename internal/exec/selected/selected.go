@@ -47,6 +47,11 @@ func (r *Request) limit() int {
 	return r.MaxSelections
 }
 
+type extendedErr interface {
+	Error() string
+	Extensions() map[string]any
+}
+
 type selectionLimitPanic struct{}
 
 func (r *Request) AddError(err *errors.QueryError) {
@@ -186,7 +191,11 @@ func applySelectionSet(r *Request, s *resolvable.Schema, e *resolvable.Object, s
 					var err error
 					packedArgs, err = fe.ArgsPacker.Pack(args)
 					if err != nil {
-						r.AddError(errors.Errorf("%s", err))
+						qErr := errors.Errorf("%s", err)
+						if ex, ok := stderrors.AsType[extendedErr](err); ok {
+							qErr.Extensions = ex.Extensions()
+						}
+						r.AddError(qErr)
 						return
 					}
 				}
