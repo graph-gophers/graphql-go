@@ -36,7 +36,15 @@ type Request struct {
 	DisableFieldSelections   bool
 	DisableMemoryPooling     bool
 	MaxPooledBufferCapacity  int
+
+	// PreExec runs after the selections of the operation have been computed and
+	// validated, but before any resolver is invoked. Errors abort execution.
+	PreExec PreExecFunc
 }
+
+// PreExecFunc inspects the selections of an operation before they are executed.
+// Returning errors aborts execution and reports them in the response.
+type PreExecFunc func(ctx context.Context, sels []selected.Selection) []*errors.QueryError
 
 func (r *Request) handlePanic(ctx context.Context) {
 	if value := recover(); value != nil {
@@ -75,6 +83,15 @@ func (r *Request) Execute(ctx context.Context, s *resolvable.Schema, op *ast.Ope
 			r.Errs = errs
 			out.Write(nullLiteral)
 			return
+		}
+
+		if r.PreExec != nil {
+			if errs := r.PreExec(ctx, sels); len(errs) != 0 {
+				// The operation was rejected before execution started, so the
+				// response carries errors but no data, like a validation error.
+				r.Errs = append(r.Errs, errs...)
+				return
+			}
 		}
 
 		r.execSelections(ctx, sels, nil, s, resolver, &out, op.Type == query.Mutation)

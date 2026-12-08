@@ -65,6 +65,7 @@ func (s *Schema) subscribe(ctx context.Context, queryString string, operationNam
 		SubscribeResolverTimeout: s.subscribeResolverTimeout,
 		DisableMemoryPooling:     s.disableMemoryPooling,
 		MaxPooledBufferCapacity:  s.maxPooledBufferCapacity,
+		PreExec:                  s.preExec(doc, op, variables),
 	}
 	varTypes := make(map[string]*introspection.Type)
 	for _, v := range op.Vars {
