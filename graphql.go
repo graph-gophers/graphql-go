@@ -11,6 +11,7 @@ import (
 	"github.com/graph-gophers/graphql-go/errors"
 	"github.com/graph-gophers/graphql-go/internal/common"
 	"github.com/graph-gophers/graphql-go/internal/exec"
+	"github.com/graph-gophers/graphql-go/internal/exec/packer"
 	"github.com/graph-gophers/graphql-go/internal/exec/resolvable"
 	"github.com/graph-gophers/graphql-go/internal/exec/selected"
 	"github.com/graph-gophers/graphql-go/internal/query"
@@ -39,6 +40,9 @@ func ParseSchema(schemaString string, resolver any, opts ...SchemaOpt) (*Schema,
 	for _, opt := range opts {
 		opt(s)
 	}
+	if s.optErr != nil {
+		return nil, s.optErr
+	}
 	if !s.disableMemoryPooling && s.maxPooledBufferCapacity <= 0 {
 		s.maxPooledBufferCapacity = defaultMaxPooledBufferCapacity
 	}
@@ -54,9 +58,13 @@ func ParseSchema(schemaString string, resolver any, opts ...SchemaOpt) (*Schema,
 	if err := schema.Parse(s.schema, schemaString, s.useStringDescriptions); err != nil {
 		return nil, err
 	}
+	if err := s.validateDirectiveVisitors(); err != nil {
+		return nil, err
+	}
 	if err := s.validateSchema(); err != nil {
 		return nil, err
 	}
+	s.buildDirectiveCaches()
 
 	r, err := resolvable.ApplyResolver(s.schema, resolver, s.useFieldResolvers)
 	if err != nil {
@@ -112,10 +120,26 @@ func (s *Schema) Clone(resolver any, opts ...SchemaOpt) (*Schema, error) {
 		disableMemoryPooling:     s.disableMemoryPooling,
 		overlapPairLimit:         s.overlapPairLimit,
 		validateDeprecated:       s.validateDeprecated,
+		preExecHook:              s.preExecHook,
+		directiveVisitors:        append([]DirectiveVisitor(nil), s.directiveVisitors...),
 	}
+	s.directiveArgsMu.RLock()
+	if len(s.directiveArgsPackers) > 0 {
+		clone.directiveArgsPackers = make(map[directiveArgsCacheKey]*packer.StructPacker, len(s.directiveArgsPackers))
+		for k, v := range s.directiveArgsPackers {
+			clone.directiveArgsPackers[k] = v
+		}
+	}
+	s.directiveArgsMu.RUnlock()
 
 	for _, opt := range opts {
 		opt(clone)
+	}
+	if clone.optErr != nil {
+		return nil, clone.optErr
+	}
+	if err := clone.validateDirectiveVisitors(); err != nil {
+		return nil, err
 	}
 
 	res, err := resolvable.ApplyResolver(clone.schema, resolver, clone.useFieldResolvers)
@@ -123,6 +147,7 @@ func (s *Schema) Clone(resolver any, opts ...SchemaOpt) (*Schema, error) {
 		return nil, err
 	}
 	clone.res = res
+	clone.buildDirectiveCaches()
 
 	return clone, nil
 }
@@ -198,6 +223,13 @@ type Schema struct {
 	maxPooledBufferCapacity  int
 	overlapPairLimit         int
 	validateDeprecated       bool
+
+	directiveVisitors       []DirectiveVisitor
+	directiveVisitorsByName map[string]DirectiveVisitor
+	preExecHook             PreExecHookFunc
+	directiveArgsMu         sync.RWMutex
+	directiveArgsPackers    map[directiveArgsCacheKey]*packer.StructPacker
+	optErr                  error
 }
 
 // AST returns the abstract syntax tree of the GraphQL schema definition.
@@ -489,6 +521,7 @@ func (s *Schema) exec(ctx context.Context, queryString string, operationName str
 		DisableFieldSelections:  s.disableFieldSelections,
 		DisableMemoryPooling:    s.disableMemoryPooling,
 		MaxPooledBufferCapacity: s.maxPooledBufferCapacity,
+		PreExec:                 s.preExec(doc, op, variables),
 	}
 	varTypes := make(map[string]*introspection.Type)
 	for _, v := range op.Vars {
