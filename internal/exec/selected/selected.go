@@ -9,6 +9,7 @@ import (
 
 	"github.com/graph-gophers/graphql-go/ast"
 	"github.com/graph-gophers/graphql-go/errors"
+	"github.com/graph-gophers/graphql-go/internal/exec/directive"
 	"github.com/graph-gophers/graphql-go/internal/exec/packer"
 	"github.com/graph-gophers/graphql-go/internal/exec/resolvable"
 	"github.com/graph-gophers/graphql-go/internal/query"
@@ -126,7 +127,7 @@ func applySelectionSet(r *Request, s *resolvable.Schema, e *resolvable.Object, s
 		switch sel := sel.(type) {
 		case *ast.Field:
 			field := sel
-			if skipByDirective(r, field.Directives) {
+			if r.shouldSkip(field.Directives) {
 				continue
 			}
 
@@ -214,14 +215,14 @@ func applySelectionSet(r *Request, s *resolvable.Schema, e *resolvable.Object, s
 
 		case *ast.InlineFragment:
 			frag := sel
-			if skipByDirective(r, frag.Directives) {
+			if r.shouldSkip(frag.Directives) {
 				continue
 			}
 			flattenedSels = append(flattenedSels, applyFragment(r, s, e, &frag.Fragment)...)
 
 		case *ast.FragmentSpread:
 			spread := sel
-			if skipByDirective(r, spread.Directives) {
+			if r.shouldSkip(spread.Directives) {
 				continue
 			}
 			flattenedSels = append(flattenedSels, applyFragment(r, s, e, &r.Doc.Fragments.Get(spread.Name.Name).Fragment)...)
@@ -325,30 +326,15 @@ func applyField(r *Request, s *resolvable.Schema, e resolvable.Resolvable, sels 
 	}
 }
 
-func skipByDirective(r *Request, directives ast.DirectiveList) bool {
-	if d := directives.Get("skip"); d != nil {
-		p := packer.ValuePacker{ValueType: reflect.TypeFor[bool]()}
-		v, err := p.Pack(d.Arguments.MustGet("if").Deserialize(r.Vars))
-		if err != nil {
-			r.AddError(errors.Errorf("%s", err))
-		}
-		if err == nil && v.Bool() {
-			return true
-		}
+// shouldSkip reports whether the selection carrying the given directives must be
+// skipped. Argument decoding errors are reported on the request and the
+// selection is kept.
+func (r *Request) shouldSkip(directives ast.DirectiveList) bool {
+	skip, err := directive.ShouldSkipSelection(r.Vars, directives)
+	if err != nil {
+		r.AddError(errors.Errorf("%s", err))
 	}
-
-	if d := directives.Get("include"); d != nil {
-		p := packer.ValuePacker{ValueType: reflect.TypeFor[bool]()}
-		v, err := p.Pack(d.Arguments.MustGet("if").Deserialize(r.Vars))
-		if err != nil {
-			r.AddError(errors.Errorf("%s", err))
-		}
-		if err == nil && !v.Bool() {
-			return true
-		}
-	}
-
-	return false
+	return skip
 }
 
 func HasAsyncSel(sels []Selection) bool {
