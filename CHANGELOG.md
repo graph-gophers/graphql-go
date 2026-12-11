@@ -7,6 +7,7 @@
 * [BUGFIX] Support `extend type` object extensions without a field block (adding only interfaces or directives) per the GraphQL spec.
 * [BUGFIX] Return implemented interfaces (or `[]` when none) from `__Type.interfaces` introspection for `INTERFACE` types instead of `null`.
 * [BUGFIX] Include `specifiedByURL` on `__Type` in `Schema.ToJSON()` introspection output (adds `"specifiedByURL"` to serialized type entries, which may require updating existing introspection snapshot tests).
+* [BUGFIX] Report a non-null error and propagate null when a scalar on a non-null field or non-null list element serializes to JSON `null` (e.g. a custom scalar whose `MarshalJSON` returns `null`). Previously the response contained `null` with no error.
 
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
