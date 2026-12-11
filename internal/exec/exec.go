@@ -107,6 +107,13 @@ func resolvedToNull(o *output) bool {
 	return len(o.segs) == 0 && bytes.Equal(o.tail.Bytes(), nullLiteral)
 }
 
+// addNonNullError records the error for a value of the non-null type t that resolved to null.
+func (r *Request) addNonNullError(t ast.Type, path *pathSegment) {
+	err := errors.Errorf("graphql: got nil for non-null %q", t)
+	err.Path = path.toSlice()
+	r.AddError(err)
+}
+
 func (r *Request) acquireBuffer() *output {
 	if r.DisableMemoryPooling {
 		return new(output)
@@ -336,9 +343,7 @@ func (r *Request) execSelectionSet(ctx context.Context, sels []selected.Selectio
 		// function to resolve the field returned null or because an error occurred),
 		// add an error to the "errors" list in the response.
 		if nonNull {
-			err := errors.Errorf("graphql: got nil for non-null %q", t)
-			err.Path = path.toSlice()
-			r.AddError(err)
+			r.addNonNullError(t, path)
 		}
 		out.WriteString("null")
 		return
@@ -364,6 +369,13 @@ func (r *Request) execSelectionSet(ctx context.Context, sels []selected.Selectio
 		v := resolver.Interface()
 		if err := out.writeScalar(v); err != nil {
 			panic(errors.Errorf("could not marshal %v: %s", v, err))
+		}
+		// A scalar can serialize to JSON null even though the resolver returned a
+		// non-nil value, e.g. a custom scalar whose MarshalJSON returns null.
+		// That is a null on a non-null type, so it is an error. The null is
+		// propagated to the parent by execSelections and execList.
+		if nonNull && resolvedToNull(out) {
+			r.addNonNullError(t, path)
 		}
 
 	case *ast.EnumTypeDefinition:
