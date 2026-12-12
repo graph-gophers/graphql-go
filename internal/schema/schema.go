@@ -1022,6 +1022,11 @@ func parseDirectiveDef(l *common.Lexer) *ast.DirectiveDefinition {
 		l.SyntaxError(fmt.Sprintf(`unexpected %q, expecting "on" or "repeatable"`, x))
 	}
 
+	// A single leading pipe before the first location is optional, e.g. "directive @example on | FIELD | FRAGMENT_SPREAD".
+	if l.Peek() == '|' {
+		l.ConsumeToken('|')
+	}
+
 	for {
 		loc := l.ConsumeIdent()
 		if _, ok := legalDirectiveLocationNames[loc]; !ok {
