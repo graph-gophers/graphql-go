@@ -213,6 +213,17 @@ func (r *Type) SpecifiedByURL() *string {
 	return nil
 }
 
+// IsOneOf returns true if the type is an input object with the @oneOf directive applied, false if it is an input
+// object without it, and nil for any other kind of type.
+func (r *Type) IsOneOf() *bool {
+	t, ok := r.typ.(*ast.InputObject)
+	if !ok {
+		return nil
+	}
+	isOneOf := t.Directives.Get("oneOf") != nil
+	return &isOneOf
+}
+
 type Field struct {
 	field *ast.FieldDefinition
 }

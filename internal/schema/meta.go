@@ -191,6 +191,7 @@ var metaSrc = `
 		inputFields(includeDeprecated: Boolean! = false): [__InputValue!]
 		ofType: __Type
 		specifiedByURL: String
+		isOneOf: Boolean
 	}
 
 	# An enum describing what kind of type a given ` + "`" + `__Type` + "`" + ` is.

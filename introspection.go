@@ -51,6 +51,7 @@ var introspectionQuery = `
     name
     description
     specifiedByURL
+    isOneOf
     fields(includeDeprecated: true) {
       name
       description
