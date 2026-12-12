@@ -3,7 +3,9 @@ package graphql
 import (
 	"context"
 	"errors"
+	"maps"
 
+	"github.com/graph-gophers/graphql-go/ast"
 	qerrors "github.com/graph-gophers/graphql-go/errors"
 	"github.com/graph-gophers/graphql-go/internal/common"
 	"github.com/graph-gophers/graphql-go/internal/exec"
@@ -51,6 +53,9 @@ func (s *Schema) subscribe(ctx context.Context, queryString string, operationNam
 		return sendAndReturnClosed(&Response{Errors: []*qerrors.QueryError{qerrors.Errorf("%s", err)}})
 	}
 
+	// Fill in variables with the defaults from the operation.
+	variables = withVariableDefaults(op, variables)
+
 	r := &exec.Request{
 		Request: selected.Request{
 			Doc:           doc,
@@ -97,6 +102,34 @@ func (s *Schema) subscribe(ctx context.Context, queryString string, operationNam
 	}()
 
 	return c
+}
+
+// withVariableDefaults returns variables with the defaults declared in op filled in for
+// every variable the caller omitted. A variable which is present in variables is kept as
+// is, even when its value is nil (an explicit null).
+//
+// The caller's map is never modified: it is copied before the first default is added, so
+// that the same map can be reused for other operations, including concurrently. The copy
+// is shallow, the values are shared with the caller's map.
+func withVariableDefaults(op *ast.OperationDefinition, variables map[string]any) map[string]any {
+	var filled map[string]any
+	for _, v := range op.Vars {
+		if v.Default == nil {
+			continue
+		}
+		if _, ok := variables[v.Name.Name]; ok {
+			continue
+		}
+		if filled == nil {
+			filled = make(map[string]any, len(variables)+len(op.Vars))
+			maps.Copy(filled, variables)
+		}
+		filled[v.Name.Name] = v.Default.Deserialize(nil)
+	}
+	if filled == nil {
+		return variables
+	}
+	return filled
 }
 
 func sendAndReturnClosed(resp *Response) chan any {

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
@@ -185,6 +186,194 @@ func TestSubscriptionVariableValidationErrorLimit(t *testing.T) {
 	}
 	if resolver.called.Load() {
 		t.Error("subscription resolver was called for invalid variables")
+	}
+}
+
+type variableDefaultSubscriptionResolver struct{}
+
+func (*variableDefaultSubscriptionResolver) Hello() string { return "hello" }
+
+type onEventResolver struct {
+	limit *int32
+}
+
+func (r *onEventResolver) Limit() *int32 { return r.limit }
+
+func (r *onEventResolver) Echo(args struct{ Limit *int32 }) *int32 { return args.Limit }
+
+func (*variableDefaultSubscriptionResolver) OnEvent(args struct{ Limit *int32 }) <-chan *onEventResolver {
+	c := make(chan *onEventResolver, 1)
+	c <- &onEventResolver{limit: args.Limit}
+	close(c)
+	return c
+}
+
+const variableDefaultSchema = `
+	type Query { hello: String! }
+	type Subscription { onEvent(limit: Int): Event! }
+	type Event { limit: Int, echo(limit: Int): Int }
+`
+
+// subscribeOnce subscribes and returns the only response of the subscription.
+func subscribeOnce(ctx context.Context, schema *graphql.Schema, query string, variables map[string]any) (*graphql.Response, error) {
+	c, err := schema.Subscribe(ctx, query, "", variables)
+	if err != nil {
+		return nil, err
+	}
+
+	var responses []*graphql.Response
+	for {
+		select {
+		case value, ok := <-c:
+			if !ok {
+				if len(responses) != 1 {
+					return nil, fmt.Errorf("got %d responses, want 1", len(responses))
+				}
+				return responses[0], nil
+			}
+			responses = append(responses, value.(*graphql.Response))
+		case <-ctx.Done():
+			return nil, fmt.Errorf("timed out waiting for the subscription to close: %w", ctx.Err())
+		}
+	}
+}
+
+func TestSchemaSubscribe_VariableDefaults(t *testing.T) {
+	schema := graphql.MustParseSchema(variableDefaultSchema, &variableDefaultSubscriptionResolver{})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	tests := []struct {
+		name      string
+		query     string
+		variables map[string]any
+		want      string
+	}{
+		{
+			name:  "omitted variable uses the default",
+			query: `subscription ($limit: Int = 2) { onEvent(limit: $limit) { limit } }`,
+			want:  `{"onEvent":{"limit":2}}`,
+		},
+		{
+			name:      "supplied variable overrides the default",
+			query:     `subscription ($limit: Int = 2) { onEvent(limit: $limit) { limit } }`,
+			variables: map[string]any{"limit": 7},
+			want:      `{"onEvent":{"limit":7}}`,
+		},
+		{
+			name:      "explicit null is not replaced by the default",
+			query:     `subscription ($limit: Int = 2) { onEvent(limit: $limit) { limit } }`,
+			variables: map[string]any{"limit": nil},
+			want:      `{"onEvent":{"limit":null}}`,
+		},
+		{
+			name:  "omitted variable without a default stays null",
+			query: `subscription ($limit: Int) { onEvent(limit: $limit) { limit } }`,
+			want:  `{"onEvent":{"limit":null}}`,
+		},
+		{
+			name:  "omitted non-null variable uses the default",
+			query: `subscription ($limit: Int! = 2) { onEvent(limit: $limit) { limit } }`,
+			want:  `{"onEvent":{"limit":2}}`,
+		},
+		{
+			name:  "default is used for the arguments of a field resolved per event",
+			query: `subscription ($limit: Int = 2) { onEvent { echo(limit: $limit) } }`,
+			want:  `{"onEvent":{"echo":2}}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			res, err := subscribeOnce(ctx, schema, tt.query, tt.variables)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Errors) != 0 {
+				t.Fatalf("unexpected errors: %v", res.Errors)
+			}
+			if got := string(res.Data); got != tt.want {
+				t.Errorf("got:  %s", got)
+				t.Errorf("want: %s", tt.want)
+			}
+		})
+	}
+}
+
+func TestSchemaSubscribe_VariableDefaultsDoNotModifyCallerVariables(t *testing.T) {
+	schema := graphql.MustParseSchema(variableDefaultSchema, &variableDefaultSubscriptionResolver{})
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// The same map is reused for operations which declare a different default.
+	variables := map[string]any{}
+
+	res, err := subscribeOnce(ctx, schema, `subscription ($limit: Int = 2) { onEvent(limit: $limit) { limit } }`, variables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 {
+		t.Fatalf("unexpected errors: %v", res.Errors)
+	}
+	if got, want := string(res.Data), `{"onEvent":{"limit":2}}`; got != want {
+		t.Fatalf("got:  %s\nwant: %s", got, want)
+	}
+	if len(variables) != 0 {
+		t.Errorf("Subscribe modified the caller's variables map: %v", variables)
+	}
+
+	res, err = subscribeOnce(ctx, schema, `subscription ($limit: Int = 5) { onEvent(limit: $limit) { limit } }`, variables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Errors) != 0 {
+		t.Fatalf("unexpected errors: %v", res.Errors)
+	}
+	if got, want := string(res.Data), `{"onEvent":{"limit":5}}`; got != want {
+		t.Errorf("got:  %s", got)
+		t.Errorf("want: %s", want)
+	}
+}
+
+func TestSchemaSubscribe_VariableDefaultsConcurrentReuse(t *testing.T) {
+	schema := graphql.MustParseSchema(variableDefaultSchema, &variableDefaultSubscriptionResolver{})
+
+	const subscriptions = 32
+	variables := map[string]any{} // shared by all subscriptions
+
+	errs := make(chan error, subscriptions)
+	var wg sync.WaitGroup
+	for i := range subscriptions {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			query := fmt.Sprintf(`subscription ($limit: Int = %d) { onEvent(limit: $limit) { limit } }`, i)
+			res, err := subscribeOnce(ctx, schema, query, variables)
+			if err != nil {
+				errs <- fmt.Errorf("default %d: %w", i, err)
+				return
+			}
+			if len(res.Errors) != 0 {
+				errs <- fmt.Errorf("default %d: unexpected errors: %v", i, res.Errors)
+				return
+			}
+			if got, want := string(res.Data), fmt.Sprintf(`{"onEvent":{"limit":%d}}`, i); got != want {
+				errs <- fmt.Errorf("default %d: got %s, want %s", i, got, want)
+			}
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Error(err)
+	}
+	if len(variables) != 0 {
+		t.Errorf("Subscribe modified the caller's variables map: %v", variables)
 	}
 }
 
