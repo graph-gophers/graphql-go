@@ -2138,6 +2138,68 @@ func TestDuplicateSchemaNames(t *testing.T) {
 	})
 }
 
+func TestDuplicateFieldNames(t *testing.T) {
+	syntaxError := func(message string) error {
+		return &qerrors.QueryError{Err: qerrors.ErrSyntax, Message: "syntax error: " + message}
+	}
+	tests := []struct {
+		name string
+		sdl  string
+		want error
+	}{
+		{"object", `type Query { hello: String! hello: Int! }`, syntaxError(`field "hello" already declared`)},
+		{"object with descriptions", `"Query" type Query { "greeting" hello: String! "greeting again" hello: Int! }`, syntaxError(`field "hello" already declared`)},
+		{"object with arguments", `type Query { hello(name: String): String! hello: Int! }`, syntaxError(`field "hello" already declared`)},
+		{"object with directives", `type Query { hello: String! @deprecated(reason: "old") hello: Int! }`, syntaxError(`field "hello" already declared`)},
+		{"interface", `interface Node { id: ID! id: ID! }`, syntaxError(`field "id" already declared`)},
+		{"input", `input UserInput { name: String! name: String! }`, syntaxError(`field "name" already declared`)},
+		{"input with defaults", `input UserInput { name: String = "a" name: String = "b" }`, syntaxError(`field "name" already declared`)},
+		{"third declaration", `type Query { a: Int b: Int a: Int }`, syntaxError(`field "a" already declared`)},
+		{"object extension", `type Query { hello: String! } extend type Query { world: Int world: String }`, syntaxError(`field "world" already declared`)},
+		{"interface extension", `interface Node { id: ID! } extend interface Node { name: String name: String }`, syntaxError(`field "name" already declared`)},
+		{"input extension", `input UserInput { name: String! } extend input UserInput { age: Int age: Int }`, syntaxError(`field "age" already declared`)},
+		{"same name in different types", `type Query { hello: String } type Other { hello: Int } interface Node { hello: String } input I { hello: Int }`, nil},
+		{"same name in separate extensions", `type Query { a: Int } extend type Query { b: Int } extend type Query { c: Int }`, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			parseSchema(t, tt.sdl, tt.want)
+		})
+	}
+}
+
+func TestDuplicateFieldNameLocation(t *testing.T) {
+	tests := []struct {
+		name  string
+		sdl   string
+		field string
+		want  qerrors.Location
+	}{
+		{"object", "type Query {\n  hello: String!\n  hello: Int!\n}", "hello", qerrors.Location{Line: 3, Column: 3}},
+		{"interface", "interface Node {\n  id: ID!\n  id: ID!\n}", "id", qerrors.Location{Line: 3, Column: 3}},
+		{"input", "input UserInput {\n  name: String!\n  name: String!\n}", "name", qerrors.Location{Line: 3, Column: 3}},
+		{"described field", "type Query {\n  \"greeting\"\n  hello: String!\n  \"greeting again\"\n  hello: Int!\n}", "hello", qerrors.Location{Line: 5, Column: 3}},
+		{"extension", "type Query {\n  hello: String!\n}\nextend type Query {\n  world: Int\n  world: String\n}", "world", qerrors.Location{Line: 6, Column: 3}},
+	}
+	for _, tt := range tests {
+		for _, useStrings := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/stringDescriptions=%t", tt.name, useStrings), func(t *testing.T) {
+				_, err := schema.ParseSchema(tt.sdl, useStrings)
+				var queryErr *qerrors.QueryError
+				if !errors.As(err, &queryErr) || !errors.Is(err, qerrors.ErrSyntax) {
+					t.Fatalf("expected syntax error, got %v", err)
+				}
+				if want := fmt.Sprintf("syntax error: field %q already declared", tt.field); queryErr.Message != want {
+					t.Fatalf("expected error %q, got %q", want, queryErr.Message)
+				}
+				if len(queryErr.Locations) != 1 || queryErr.Locations[0] != tt.want {
+					t.Fatalf("expected location %v, got %v", tt.want, queryErr.Locations)
+				}
+			})
+		}
+	}
+}
+
 func TestInputObjectCircularReferences(t *testing.T) {
 	tests := []struct {
 		name string
