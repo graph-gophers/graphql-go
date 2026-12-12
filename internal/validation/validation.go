@@ -741,6 +741,15 @@ func validateSelection(c *opContext, sel ast.Selection, t ast.NamedType) {
 
 		fieldName := sel.Name.Name
 		var f *ast.FieldDefinition
+		// addUnknownFieldErr reports that the field does not exist on t. It does nothing if t is
+		// unknown, since there is no type to report the field against.
+		addUnknownFieldErr := func() {
+			if t == nil {
+				return
+			}
+			suggestion := makeSuggestion("Did you mean", fields(t).Names(), fieldName)
+			c.addErr(sel.Alias.Loc, "FieldsOnCorrectTypeRule", "Cannot query field %q on type %q.%s", fieldName, t, suggestion)
+		}
 		switch fieldName {
 		case "__typename":
 			f = &ast.FieldDefinition{
@@ -748,11 +757,19 @@ func validateSelection(c *opContext, sel ast.Selection, t ast.NamedType) {
 				Type: c.schema.Types["String"],
 			}
 		case "__schema":
+			if !isQueryRootType(c.schema, t) {
+				addUnknownFieldErr()
+				break
+			}
 			f = &ast.FieldDefinition{
 				Name: "__schema",
 				Type: c.schema.Types["__Schema"],
 			}
 		case "__type":
+			if !isQueryRootType(c.schema, t) {
+				addUnknownFieldErr()
+				break
+			}
 			f = &ast.FieldDefinition{
 				Name: "__type",
 				Arguments: ast.ArgumentsDefinition{
@@ -765,9 +782,8 @@ func validateSelection(c *opContext, sel ast.Selection, t ast.NamedType) {
 			}
 		default:
 			f = fields(t).Get(fieldName)
-			if f == nil && t != nil {
-				suggestion := makeSuggestion("Did you mean", fields(t).Names(), fieldName)
-				c.addErr(sel.Alias.Loc, "FieldsOnCorrectTypeRule", "Cannot query field %q on type %q.%s", fieldName, t, suggestion)
+			if f == nil {
+				addUnknownFieldErr()
 			}
 		}
 		c.fieldMap[sel] = fieldInfo{sf: f, parent: t}
@@ -1195,6 +1211,18 @@ func fields(t ast.Type) ast.FieldsDefinition {
 	default:
 		return nil
 	}
+}
+
+// isQueryRootType reports whether t is the query root operation type. Unlike __typename, the
+// __schema and __type meta-fields are only defined on that type.
+//
+// https://spec.graphql.org/September2025/#sec-Schema-Introspection.Schema-Introspection-Root-Fields
+func isQueryRootType(s *ast.Schema, t ast.NamedType) bool {
+	if t == nil {
+		return false
+	}
+	root, ok := s.RootOperationTypes["query"]
+	return ok && root.TypeName() == t.TypeName()
 }
 
 func unwrapType(t ast.Type) ast.NamedType {

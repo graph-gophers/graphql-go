@@ -3027,6 +3027,113 @@ func TestIntrospectionDisableIntrospection(t *testing.T) {
 	})
 }
 
+type metaFieldsResolver struct{}
+
+func (*metaFieldsResolver) Human() *metaFieldsHumanResolver { return &metaFieldsHumanResolver{} }
+
+func (*metaFieldsResolver) Noop() bool { return true }
+
+type metaFieldsHumanResolver struct{}
+
+func (*metaFieldsHumanResolver) Name() string { return "Luke" }
+
+// The __schema and __type meta-fields are only defined on the query root operation type.
+func TestIntrospectionMetaFieldsOnlyOnQueryRoot(t *testing.T) {
+	schema := graphql.MustParseSchema(`
+		type Query {
+			human: Human
+		}
+
+		type Mutation {
+			noop: Boolean!
+		}
+
+		type Human {
+			name: String!
+		}
+	`, &metaFieldsResolver{})
+
+	for _, test := range []struct {
+		name  string
+		query string
+		want  string
+	}{
+		{
+			name:  "__schema on object",
+			query: `{ human { __schema { queryType { name } } } }`,
+			want:  `Cannot query field "__schema" on type "Human".`,
+		},
+		{
+			name:  "__type on object",
+			query: `{ human { __type(name: "Human") { name } } }`,
+			want:  `Cannot query field "__type" on type "Human".`,
+		},
+		{
+			name:  "__schema on mutation root",
+			query: `mutation { __schema { queryType { name } } }`,
+			want:  `Cannot query field "__schema" on type "Mutation".`,
+		},
+		{
+			name:  "__type on mutation root",
+			query: `mutation { __type(name: "Human") { name } }`,
+			want:  `Cannot query field "__type" on type "Mutation".`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			errs := schema.Validate(test.query)
+			if len(errs) != 1 || errs[0].Message != test.want || errs[0].Rule != "FieldsOnCorrectTypeRule" {
+				t.Fatalf("Validate: expected only %q, got %v", test.want, errs)
+			}
+
+			resp := schema.Exec(context.Background(), test.query, "", nil)
+			if len(resp.Errors) != 1 || resp.Errors[0].Message != test.want {
+				t.Fatalf("Exec: expected only %q, got %v", test.want, resp.Errors)
+			}
+			if resp.Data != nil {
+				t.Fatalf("Exec: expected no data, got %s", resp.Data)
+			}
+		})
+	}
+
+	gqltesting.RunTests(t, []*gqltesting.Test{
+		{
+			Schema: schema,
+			Query: `
+				{
+					__schema {
+						queryType {
+							name
+						}
+					}
+					__type(name: "Human") {
+						name
+					}
+					human {
+						__typename
+						name
+					}
+				}
+			`,
+			ExpectedResult: `
+				{
+					"__schema": {
+						"queryType": {
+							"name": "Query"
+						}
+					},
+					"__type": {
+						"name": "Human"
+					},
+					"human": {
+						"__typename": "Human",
+						"name": "Luke"
+					}
+				}
+			`,
+		},
+	})
+}
+
 func TestMutationOrder(t *testing.T) {
 	t.Parallel()
 
