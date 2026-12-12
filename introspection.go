@@ -29,9 +29,9 @@ func (s *Schema) ToJSON() ([]byte, error) {
 var introspectionQuery = `
   query {
     __schema {
-      queryType { name }
-      mutationType { name }
-      subscriptionType { name }
+      queryType { kind name }
+      mutationType { kind name }
+      subscriptionType { kind name }
       types {
         ...FullType
       }

@@ -124,6 +124,7 @@
     ],
     "mutationType": null,
     "queryType": {
+      "kind": "OBJECT",
       "name": "Query"
     },
     "subscriptionType": null,
