@@ -976,8 +976,16 @@ func parseInputDef(l *common.Lexer) *ast.InputObject {
 	i.Name = l.ConsumeIdent()
 	i.Directives = common.ParseDirectives(l, true)
 	l.ConsumeToken('{')
+	seen := make(map[string]struct{})
 	for l.Peek() != '}' {
-		i.Values = append(i.Values, common.ParseInputValue(l))
+		v := common.ParseInputValue(l)
+		// https://spec.graphql.org/September2025/#sec-Input-Objects.Type-Validation
+		// > The input field must have a unique name within that Input Object type; no two input fields may share the same name.
+		if _, ok := seen[v.Name.Name]; ok {
+			l.SyntaxErrorAt(fmt.Sprintf("field %q already declared", v.Name.Name), v.Name.Loc)
+		}
+		seen[v.Name.Name] = struct{}{}
+		i.Values = append(i.Values, v)
 	}
 	l.ConsumeToken('}')
 	return i
@@ -1098,11 +1106,19 @@ func parseExtension(s *ast.Schema, l *common.Lexer) {
 
 func parseFieldsDef(l *common.Lexer) ast.FieldsDefinition {
 	var fields ast.FieldsDefinition
+	seen := make(map[string]struct{})
 	for l.Peek() != '}' {
 		f := &ast.FieldDefinition{}
 		f.Desc, f.DescIsSet = l.ConsumeDescription()
 		f.Loc = l.Location()
 		f.Name = l.ConsumeIdent()
+		// https://spec.graphql.org/September2025/#sec-Objects.Type-Validation
+		// > The field must have a unique name within that Object type; no two fields may share the same name.
+		// The same rule applies to interfaces: https://spec.graphql.org/September2025/#sec-Interfaces.Type-Validation
+		if _, ok := seen[f.Name]; ok {
+			l.SyntaxErrorAt(fmt.Sprintf("field %q already declared", f.Name), f.Loc)
+		}
+		seen[f.Name] = struct{}{}
 		if l.Peek() == '(' {
 			l.ConsumeToken('(')
 			for l.Peek() != ')' {
