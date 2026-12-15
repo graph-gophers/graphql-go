@@ -2558,3 +2558,14 @@ func TestInputFieldDefinitionDirectiveLocation(t *testing.T) {
 		})
 	}
 }
+
+func TestDirectiveDefinitionWithLeadingPipe(t *testing.T) {
+	const sdl = `directive @example on
+  | FIELD
+  | FRAGMENT_SPREAD
+  | INLINE_FRAGMENT
+`
+	if _, err := schema.ParseSchema(sdl, false); err != nil {
+		t.Fatalf("unexpected error parsing directive definition with a leading pipe: %s", err)
+	}
+}
