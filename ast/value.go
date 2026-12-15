@@ -115,6 +115,11 @@ type ObjectField struct {
 func (val *ObjectValue) Deserialize(vars map[string]any) any {
 	fields := make(map[string]any, len(val.Fields))
 	for _, f := range val.Fields {
+		// A field whose value is a variable that was not provided is not
+		// provided either, so leave it out and let its default value apply.
+		if !HasValue(f.Value, vars) {
+			continue
+		}
 		fields[f.Name.Name] = f.Value.Deserialize(vars)
 	}
 	return fields
