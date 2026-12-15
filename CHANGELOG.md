@@ -7,6 +7,7 @@
 * [BUGFIX] Support `extend type` object extensions without a field block (adding only interfaces or directives) per the GraphQL spec.
 * [BUGFIX] Return implemented interfaces (or `[]` when none) from `__Type.interfaces` introspection for `INTERFACE` types instead of `null`.
 * [BUGFIX] Include `specifiedByURL` on `__Type` in `Schema.ToJSON()` introspection output (adds `"specifiedByURL"` to serialized type entries, which may require updating existing introspection snapshot tests).
+* [BUGFIX] Expose `isOneOf` on `__Type` in introspection. It returns `true` for input objects with the `@oneOf` directive (including when applied through `extend input`), `false` for other input objects and `null` for every other kind of type. `Schema.Inspect()` gains `(*introspection.Type).IsOneOf() *bool` and `Schema.ToJSON()` now includes `"isOneOf"` in serialized type entries (which may require updating existing introspection snapshot tests).
 
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
