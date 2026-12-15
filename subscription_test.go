@@ -916,3 +916,60 @@ func TestSubscribeMaxSelections(t *testing.T) {
 		}
 	})
 }
+
+type defaultedVarResolver struct {
+	times atomic.Int32
+}
+
+func (r *defaultedVarResolver) Hello() string { return "hello" }
+
+func (r *defaultedVarResolver) Count(ctx context.Context, args struct{ Times int32 }) <-chan int32 {
+	r.times.Store(args.Times)
+	c := make(chan int32, 1)
+	c <- args.Times
+	close(c)
+	return c
+}
+
+func TestSubscribeAppliesVariableDefaults(t *testing.T) {
+	const sdl = `
+		schema { query: Query subscription: Subscription }
+		type Query { hello: String! }
+		type Subscription { count(times: Int! = 7): Int! }
+	`
+
+	res := &defaultedVarResolver{}
+	s := graphql.MustParseSchema(sdl, res)
+
+	c, err := s.Subscribe(context.Background(),
+		`subscription ($times: Int! = 7) { count(times: $times) }`,
+		"", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []*graphql.Response
+	timeout := time.After(5 * time.Second)
+loop:
+	for {
+		select {
+		case v, ok := <-c:
+			if !ok {
+				break loop
+			}
+			got = append(got, v.(*graphql.Response))
+		case <-timeout:
+			t.Fatal("response channel was not closed")
+		}
+	}
+
+	if len(got) != 1 || len(got[0].Errors) != 0 {
+		t.Fatalf("expected a single successful response, got: %+v", got)
+	}
+	if want := `{"count":7}`; string(got[0].Data) != want {
+		t.Fatalf("got %s, want %s", got[0].Data, want)
+	}
+	if n := res.times.Load(); n != 7 {
+		t.Fatalf("resolver received times=%d, want the default 7", n)
+	}
+}
