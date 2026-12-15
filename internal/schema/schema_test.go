@@ -163,6 +163,27 @@ func TestDirectiveArgumentValuesAreValidated(t *testing.T) {
 			wantErr: `invalid value "many" for argument "value" of directive "limit"`,
 		},
 		{
+			name: "accepts omitted optional argument",
+			sdl: `enum Size { SMALL MEDIUM }
+				directive @tshirt(size: Size) on OBJECT
+				type Shirt @tshirt { color: String }
+				type Query { shirt: Shirt }`,
+		},
+		{
+			name: "accepts omitted argument that has a default",
+			sdl: `enum Size { SMALL MEDIUM }
+				directive @tshirt(size: Size = SMALL) on OBJECT
+				type Shirt @tshirt { color: String }
+				type Query { shirt: Shirt }`,
+		},
+		{
+			name: "rejects omitted required argument",
+			sdl: `directive @limit(value: Int!) on OBJECT
+				type Item @limit { name: String }
+				type Query { item: Item }`,
+			wantErr: `argument "value" of directive "limit" is required`,
+		},
+		{
 			name: "validates list elements",
 			sdl: `enum Size { SMALL MEDIUM }
 				directive @sizes(values: [Size!]) on OBJECT

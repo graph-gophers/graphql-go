@@ -641,9 +641,19 @@ func resolveDirectives(s *ast.Schema, directives ast.DirectiveList, loc string) 
 			}
 		}
 		for _, arg := range dd.Arguments {
-			if _, ok := d.Arguments.Get(arg.Name.Name); !ok {
-				d.Arguments = append(d.Arguments, &ast.Argument{Name: arg.Name, Value: arg.Default})
+			if _, ok := d.Arguments.Get(arg.Name.Name); ok {
+				continue
 			}
+			if arg.Default != nil {
+				d.Arguments = append(d.Arguments, &ast.Argument{Name: arg.Name, Value: arg.Default})
+				continue
+			}
+			if _, required := arg.Type.(*ast.NonNull); required {
+				return errors.Errorf("argument %q of directive %q is required", arg.Name.Name, dirName)
+			}
+			// Optional arguments without a default stay absent: there is no
+			// value to fill in, and a nil argument would be rejected as invalid
+			// the next time these directives are resolved.
 		}
 
 		if dd.Repeatable {
