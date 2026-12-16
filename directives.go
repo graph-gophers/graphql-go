@@ -305,7 +305,7 @@ func directiveError(err error, path []any) *errors.QueryError {
 // fieldArgsWithDefaults returns the arguments of the field for the current
 // request, filling in the default values of the arguments the query omitted.
 func fieldArgsWithDefaults(sel *selected.SchemaField) map[string]any {
-	defs := sel.Field.Arguments
+	defs := sel.Arguments
 	if len(defs) == 0 {
 		return nil
 	}
