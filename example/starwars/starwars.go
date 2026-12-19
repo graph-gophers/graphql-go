@@ -579,6 +579,8 @@ func newFriendsConnectionResolver(ids []graphql.ID, args friendsConnectionArgs) 
 			return nil, err
 		}
 		from = i
+		// A cursor past the last edge yields an empty page, just like a cursor pointing right after it.
+		from = min(from, len(ids))
 	}
 
 	to := len(ids)
