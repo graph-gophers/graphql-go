@@ -47,10 +47,23 @@ func (r *Request) Subscribe(ctx context.Context, s *resolvable.Schema, op *ast.O
 		if f.field.HasError && !callOut[1].IsNil() {
 			switch resolverErr := callOut[1].Interface().(type) {
 			case *errors.QueryError:
-				err = resolverErr
+				switch {
+				case resolverErr == nil:
+					// The error interface is non-nil but holds a nil *QueryError. There is
+					// nothing to read from it, so handle it like any other error.
+					err = fieldError(resolverErr, f.field.Alias)
+				case len(resolverErr.Path) > 0:
+					// The resolver located the error itself, keep its path.
+					err = resolverErr
+				default:
+					// Add the path to a copy: the resolver's error may be shared and
+					// must not be modified.
+					e := *resolverErr
+					e.Path = []any{f.field.Alias}
+					err = &e
+				}
 			case error:
-				err = errors.Errorf("%s", resolverErr)
-				err.ResolverError = resolverErr
+				err = fieldError(resolverErr, f.field.Alias)
 			default:
 				panic(fmt.Errorf("can only deal with *QueryError and error types, got %T", resolverErr))
 			}
@@ -174,6 +187,16 @@ func (r *Request) Subscribe(ctx context.Context, s *resolvable.Schema, op *ast.O
 	}()
 
 	return c
+}
+
+// fieldError builds the error raised when the root subscription field resolver fails.
+// Such an error is located at the response path of the field, which for the root field
+// is the single-element list containing its response key (the alias, or else the name).
+func fieldError(resolverErr error, responseKey string) *errors.QueryError {
+	err := errors.Errorf("%s", resolverErr)
+	err.ResolverError = resolverErr
+	err.Path = []any{responseKey}
+	return err
 }
 
 func sendAndReturnClosed(resp *Response) chan *Response {
