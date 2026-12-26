@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/img/logo.png" width="300"></p>
 
-The goal of this project is to provide full support of the [September 2025 GraphQL specification](https://spec.graphql.org/September2025/) with a set of idiomatic, easy to use Go packages.
+The goal of this project is to provide full support of the [September 2026 GraphQL specification](https://spec.graphql.org/September2026/) with a set of idiomatic, easy to use Go packages.
 
 ## Features
 
@@ -16,6 +16,7 @@ The goal of this project is to provide full support of the [September 2025 Graph
 - inspect the selected fields and their args to prefetch data and avoid the N+1 query problem
 - subscriptions
   - [sample WS transport](https://github.com/graph-gophers/graphql-transport-ws)
+  - [sample SSE transport](https://github.com/graph-gophers/graphql-transport-sse)
 
 ## (Some) Documentation [![GoDoc](https://godoc.org/github.com/graph-gophers/graphql-go?status.svg)](https://godoc.org/github.com/graph-gophers/graphql-go)
 
