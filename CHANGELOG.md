@@ -7,6 +7,7 @@
 * [BUGFIX] Support `extend type` object extensions without a field block (adding only interfaces or directives) per the GraphQL spec.
 * [BUGFIX] Return implemented interfaces (or `[]` when none) from `__Type.interfaces` introspection for `INTERFACE` types instead of `null`.
 * [BUGFIX] Include `specifiedByURL` on `__Type` in `Schema.ToJSON()` introspection output (adds `"specifiedByURL"` to serialized type entries, which may require updating existing introspection snapshot tests).
+* [BUGFIX] Fall back to the schema default value when a variable used for a field argument or an input object field is not provided. A variable provided as `null`, or given a default in the operation, still overrides the schema default.
 
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
