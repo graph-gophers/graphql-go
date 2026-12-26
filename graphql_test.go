@@ -2321,6 +2321,97 @@ func TestConnections(t *testing.T) {
 				}
 			`,
 		},
+
+		// A cursor past the last edge ("cursor10" for a character with 3 friends) yields an empty page.
+		{
+			Schema: starwarsSchema,
+			Query: `
+				{
+					hero {
+						name
+						friendsConnection(after: "Y3Vyc29yMTA=") {
+							totalCount
+							pageInfo {
+								startCursor
+								endCursor
+								hasNextPage
+							}
+							edges {
+								cursor
+								node {
+									name
+								}
+							}
+							friends {
+								name
+							}
+						}
+					}
+				}
+			`,
+			ExpectedResult: `
+				{
+					"hero": {
+						"name": "R2-D2",
+						"friendsConnection": {
+							"totalCount": 3,
+							"pageInfo": {
+								"startCursor": "Y3Vyc29yNA==",
+								"endCursor": "Y3Vyc29yMw==",
+								"hasNextPage": false
+							},
+							"edges": [],
+							"friends": []
+						}
+					}
+				}
+			`,
+		},
+
+		{
+			Schema: starwarsSchema,
+			Query: `
+				{
+					hero {
+						name
+						friendsConnection(first: 2, after: "Y3Vyc29yMTA=") {
+							totalCount
+							pageInfo {
+								startCursor
+								endCursor
+								hasNextPage
+							}
+							edges {
+								cursor
+								node {
+									name
+								}
+							}
+							friends {
+								name
+							}
+						}
+					}
+				}
+			`,
+			ExpectedResult: `
+				{
+					"hero": {
+						"name": "R2-D2",
+						"friendsConnection": {
+							"totalCount": 3,
+							"pageInfo": {
+								"startCursor": "Y3Vyc29yNA==",
+								"endCursor": "Y3Vyc29yMw==",
+								"hasNextPage": false
+							},
+							"edges": [],
+							"friends": []
+						}
+					}
+				}
+			`,
+		},
 	})
 }
 
