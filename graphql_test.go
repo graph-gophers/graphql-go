@@ -7146,6 +7146,51 @@ func TestFragmentExpansionLimit(t *testing.T) {
 	})
 }
 
+type deepOutputResolver struct {
+	payload string
+}
+
+func (r *deepOutputResolver) Node() *deepOutputResolver { return r }
+func (r *deepOutputResolver) Next() *deepOutputResolver { return r }
+func (r *deepOutputResolver) Payload() string           { return r.payload }
+
+func TestDeepFragmentOutput(t *testing.T) {
+	const fragments, levels = 6, 100
+	payload := strings.Repeat("x<", 1<<15)
+	schema := graphql.MustParseSchema(`
+		type Query { node: Node! }
+		type Node { next: Node! payload: String! }
+	`, &deepOutputResolver{payload: payload})
+
+	var query strings.Builder
+	query.WriteString("query { node { ...f0 } }\n")
+	for i := range fragments {
+		fmt.Fprintf(&query, "fragment f%d on Node { ", i)
+		query.WriteString(strings.Repeat("next { ", levels))
+		if i+1 < fragments {
+			fmt.Fprintf(&query, "...f%d ", i+1)
+		} else {
+			query.WriteString("payload ")
+		}
+		query.WriteString(strings.Repeat("} ", levels))
+		query.WriteString("}\n")
+	}
+
+	response := schema.Exec(t.Context(), query.String(), "", nil)
+	if len(response.Errors) != 0 {
+		t.Fatalf("unexpected errors: %v", response.Errors)
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"node":` + strings.Repeat(`{"next":`, fragments*levels) +
+		`{"payload":` + string(encoded) + `}` + strings.Repeat("}", fragments*levels) + "}"
+	if string(response.Data) != want {
+		t.Fatal("incorrect nested response")
+	}
+}
+
 type siblingDepRoot struct {
 	bDone chan struct{}
 	once  sync.Once
