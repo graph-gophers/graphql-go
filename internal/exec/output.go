@@ -24,15 +24,17 @@ const largeValueSize = 64 << 10
 // Outputs are pooled. writeOutput detaches whatever it references from the
 // child, so a child can always be released after being written to its parent.
 type output struct {
-	segs []segment    // precede tail
-	tail bytes.Buffer // detached once it becomes a segment
+	segs   []segment    // precede tail
+	segLen int          // encoded length of segs
+	tail   bytes.Buffer // detached once it becomes a segment
 }
 
-// segment is either pre-encoded JSON or a string to encode as a JSON string.
+// segment is pre-encoded JSON, a string to encode, or a list of child segments.
 type segment struct {
-	json []byte
-	str  string
-	n    int // length of the encoded segment
+	json     []byte
+	str      string
+	children []segment
+	n        int // length of the encoded segment
 }
 
 func (o *output) Write(p []byte) (int, error) {
@@ -48,24 +50,27 @@ func (o *output) WriteString(s string) {
 }
 
 func (o *output) Len() int {
-	n := o.tail.Len()
-	for _, s := range o.segs {
-		n += s.n
-	}
-	return n
+	return o.segLen + o.tail.Len()
 }
 
 func (o *output) Reset() {
 	o.segs = nil
+	o.segLen = 0
 	o.tail.Reset()
 }
 
-func (o *output) appendSegment(s segment) {
+func (o *output) flushTail() {
 	if o.tail.Len() > 0 {
 		o.segs = append(o.segs, segment{json: o.tail.Bytes(), n: o.tail.Len()})
+		o.segLen += o.tail.Len()
 		o.tail = bytes.Buffer{}
 	}
+}
+
+func (o *output) appendSegment(s segment) {
+	o.flushTail()
 	o.segs = append(o.segs, s)
+	o.segLen += s.n
 }
 
 // writeOutput appends the contents of c. Small contents are copied. Large
@@ -76,13 +81,18 @@ func (o *output) writeOutput(c *output) {
 		o.tail.Write(c.tail.Bytes())
 		return
 	}
-	for _, s := range c.segs {
-		o.appendSegment(s)
-	}
-	if c.tail.Len() > 0 {
+	if len(c.segs) == 0 {
 		o.appendSegment(segment{json: c.tail.Bytes(), n: c.tail.Len()})
+	} else {
+		c.flushTail()
+		if len(c.segs) == 1 {
+			o.appendSegment(c.segs[0])
+		} else {
+			o.appendSegment(segment{children: c.segs, n: c.segLen})
+		}
 	}
 	c.segs = nil
+	c.segLen = 0
 	c.tail = bytes.Buffer{}
 }
 
@@ -94,15 +104,28 @@ func (o *output) bytes() []byte {
 		return o.tail.Bytes()
 	}
 	b := make([]byte, 0, o.Len())
-	for i, s := range o.segs {
+	stack := [][]segment{o.segs}
+	for len(stack) > 0 {
+		top := len(stack) - 1
+		if len(stack[top]) == 0 {
+			stack = stack[:top]
+			continue
+		}
+		s := stack[top][0]
+		stack[top][0] = segment{}
+		stack[top] = stack[top][1:]
+		if s.children != nil {
+			stack = append(stack, s.children)
+			continue
+		}
 		if s.json != nil {
 			b = append(b, s.json...)
 		} else {
 			b = appendJSONString(b, s.str)
 		}
-		o.segs[i] = segment{}
 	}
 	o.segs = nil
+	o.segLen = 0
 	return append(b, o.tail.Bytes()...)
 }
 
