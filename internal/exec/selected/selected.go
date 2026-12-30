@@ -185,6 +185,12 @@ func applySelectionSet(r *Request, s *resolvable.Schema, e *resolvable.Object, s
 					if len(field.Arguments) > 0 {
 						args = make(map[string]any, len(field.Arguments))
 						for _, arg := range field.Arguments {
+							// An argument whose value is a variable that was not
+							// provided is not provided either, so leave it out
+							// and let its default value apply.
+							if !ast.HasValue(arg.Value, r.Vars) {
+								continue
+							}
 							args[arg.Name.Name] = arg.Value.Deserialize(r.Vars)
 						}
 					}
