@@ -370,6 +370,35 @@ func TestParseDirectiveDef(t *testing.T) {
 				Locations: []string{"FIELD"},
 			},
 		},
+		{
+			description: "parses DirectiveDefinition with a leading pipe",
+			definition:  "@Foo on | FIELD | FRAGMENT_SPREAD",
+			expected: &ast.DirectiveDefinition{
+				Name:      "Foo",
+				Loc:       errors.Location{Line: 1, Column: 2},
+				Locations: []string{"FIELD", "FRAGMENT_SPREAD"},
+			},
+		},
+		{
+			description: "parses repeatable DirectiveDefinition with a leading pipe",
+			definition:  "@Foo repeatable on | FIELD",
+			expected: &ast.DirectiveDefinition{
+				Name:       "Foo",
+				Loc:        errors.Location{Line: 1, Column: 2},
+				Repeatable: true,
+				Locations:  []string{"FIELD"},
+			},
+		},
+		{
+			description: "rejects more than one leading pipe",
+			definition:  "@Foo on | | FIELD",
+			err:         &errors.QueryError{Message: `syntax error: unexpected "|", expecting Ident`},
+		},
+		{
+			description: "rejects a leading pipe without a location",
+			definition:  "@Foo on |",
+			err:         &errors.QueryError{Message: `syntax error: unexpected "", expecting Ident`},
+		},
 	}
 
 	for _, test := range tests {
@@ -381,7 +410,9 @@ func TestParseDirectiveDef(t *testing.T) {
 			err := lex.CatchSyntaxError(parse)
 
 			compareErrors(t, test.err, err)
-			compareDirectiveDefinitions(t, test.expected, actual)
+			if test.err == nil {
+				compareDirectiveDefinitions(t, test.expected, actual)
+			}
 		})
 	}
 }
@@ -429,6 +460,10 @@ func compareDirectiveDefinitions(t *testing.T, expected *ast.DirectiveDefinition
 
 	if !reflect.DeepEqual(expected.Locations, actual.Locations) {
 		t.Errorf("wrong DirectiveDefinition locations: want %v, got %v", expected.Locations, actual.Locations)
+	}
+
+	if expected.Repeatable != actual.Repeatable {
+		t.Errorf("wrong DirectiveDefinition repeatable: want %v, got %v", expected.Repeatable, actual.Repeatable)
 	}
 
 	compareLoc(t, "DirectiveDefinition", expected.Loc, actual.Loc)
