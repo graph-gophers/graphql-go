@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -913,6 +914,120 @@ func TestSubscribeMaxSelections(t *testing.T) {
 		}
 		if n := res.calls.Load(); n != 1 {
 			t.Fatalf("subscription resolver was called %d times, want 1", n)
+		}
+	})
+}
+
+func TestSubscriptionResolverErrorPath(t *testing.T) {
+	// subscribe runs the subscription and returns the single response it produces.
+	subscribe := func(t *testing.T, r *rootResolver, query string) *graphql.Response {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+
+		c, err := graphql.MustParseSchema(schema, r).Subscribe(ctx, query, "", nil)
+		if err != nil {
+			t.Fatalf("Subscribe: %s", err)
+		}
+		var resps []*graphql.Response
+		for res := range c {
+			resps = append(resps, res.(*graphql.Response))
+		}
+		if len(resps) != 1 {
+			t.Fatalf("expected exactly one response, got %d", len(resps))
+		}
+		if len(resps[0].Errors) != 1 {
+			t.Fatalf("expected exactly one error, got %+v", resps[0].Errors)
+		}
+		return resps[0]
+	}
+
+	const query = `subscription { helloSaid { msg } }`
+
+	t.Run("plain error", func(t *testing.T) {
+		resp := subscribe(t, &rootResolver{helloSaidResolver: &helloSaidResolver{err: errResolver}}, query)
+
+		if got, want := resp.Errors[0].Path, []any{"helloSaid"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path: got %v, want %v", got, want)
+		}
+		if got := resp.Errors[0].ResolverError; got != errResolver {
+			t.Errorf("unexpected resolver error: got %v, want %v", got, errResolver)
+		}
+		const want = `{"errors":[{"message":"resolver error","path":["helloSaid"]}]}`
+		if got, err := json.Marshal(resp); err != nil {
+			t.Fatalf("marshal response: %s", err)
+		} else if string(got) != want {
+			t.Errorf("unexpected JSON: got %s, want %s", got, want)
+		}
+	})
+
+	t.Run("alias", func(t *testing.T) {
+		resp := subscribe(t, &rootResolver{helloSaidResolver: &helloSaidResolver{err: errResolver}}, `subscription { hi: helloSaid { msg } }`)
+
+		if got, want := resp.Errors[0].Path, []any{"hi"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path: got %v, want %v", got, want)
+		}
+	})
+
+	t.Run("query error without path", func(t *testing.T) {
+		resolverErr := &qerrors.QueryError{Message: "boom"}
+		resp := subscribe(t, &rootResolver{helloSaidResolver: &helloSaidResolver{err: resolverErr}}, query)
+
+		if got, want := resp.Errors[0].Path, []any{"helloSaid"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path: got %v, want %v", got, want)
+		}
+		if resolverErr.Path != nil {
+			t.Errorf("the resolver's error was modified: path is %v, want nil", resolverErr.Path)
+		}
+	})
+
+	t.Run("query error with path", func(t *testing.T) {
+		resolverErr := &qerrors.QueryError{Message: "boom", Path: []any{"custom", 1}}
+		resp := subscribe(t, &rootResolver{helloSaidResolver: &helloSaidResolver{err: resolverErr}}, query)
+
+		if got, want := resp.Errors[0].Path, []any{"custom", 1}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path: got %v, want %v", got, want)
+		}
+	})
+
+	t.Run("nil query error in non-nil error interface", func(t *testing.T) {
+		var resolverErr *qerrors.QueryError
+		resp := subscribe(t, &rootResolver{helloSaidResolver: &helloSaidResolver{err: resolverErr}}, query)
+
+		if got, want := resp.Errors[0].Message, "<nil>"; got != want {
+			t.Errorf("unexpected message: got %q, want %q", got, want)
+		}
+		if got, want := resp.Errors[0].Path, []any{"helloSaid"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path: got %v, want %v", got, want)
+		}
+	})
+
+	t.Run("nullable root field", func(t *testing.T) {
+		resp := subscribe(t, &rootResolver{helloSaidNullableResolver: &helloSaidNullableResolver{err: errResolver}}, `subscription { helloSaidNullable { msg } }`)
+
+		if got, want := resp.Errors[0].Path, []any{"helloSaidNullable"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path: got %v, want %v", got, want)
+		}
+		if got, want := string(resp.Data), `{"helloSaidNullable":null}`; got != want {
+			t.Errorf("unexpected data: got %s, want %s", got, want)
+		}
+	})
+
+	t.Run("reused query error", func(t *testing.T) {
+		resolverErr := &qerrors.QueryError{Message: "boom"}
+		r := &rootResolver{helloSaidResolver: &helloSaidResolver{err: resolverErr}}
+
+		first := subscribe(t, r, `subscription { first: helloSaid { msg } }`)
+		second := subscribe(t, r, `subscription { second: helloSaid { msg } }`)
+
+		if got, want := first.Errors[0].Path, []any{"first"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path in first response: got %v, want %v", got, want)
+		}
+		if got, want := second.Errors[0].Path, []any{"second"}; !reflect.DeepEqual(got, want) {
+			t.Errorf("unexpected path in second response: got %v, want %v", got, want)
+		}
+		if resolverErr.Path != nil {
+			t.Errorf("the resolver's error was modified: path is %v, want nil", resolverErr.Path)
 		}
 	})
 }
