@@ -165,7 +165,7 @@ func validate(s *ast.Schema, doc *ast.ExecutableDefinition, variables map[string
 						}
 					}
 
-					if ok, errLoc, reason := validateValueType(opc, v.Default, t); !ok {
+					if ok, errLoc, reason := validateValueType(opc, v.Default, t, false); !ok {
 						c.addErr(errLoc, "ValuesOfCorrectTypeRule", "%s", reason)
 					}
 				}
@@ -1322,7 +1322,7 @@ func validateArgumentTypes(c *opContext, args ast.ArgumentList, argDecls ast.Arg
 			continue
 		}
 		value := selArg.Value
-		if ok, errLoc, reason := validateValueType(c, value, arg.Type); !ok {
+		if ok, errLoc, reason := validateValueType(c, value, arg.Type, arg.Default != nil); !ok {
 			c.addErr(errLoc, "ValuesOfCorrectTypeRule", "%s", reason)
 		}
 	}
@@ -1390,13 +1390,16 @@ func validateLiteral(c *opContext, l ast.Value) {
 				})
 				continue
 			}
-			_, _, _ = validateValueType(c, l, resolveType(c.context, v.Type))
+			_, _, _ = validateValueType(c, l, resolveType(c.context, v.Type), false)
 			c.usedVars[op][v] = struct{}{}
 		}
 	}
 }
 
-func validateValueType(c *opContext, v ast.Value, t ast.Type) (bool, errors.Location, string) {
+// validateValueType checks the value v against the type t of the location it is used at.
+// locationHasDefault reports whether that location is an argument or input object field
+// with a default value; only variables are affected by it.
+func validateValueType(c *opContext, v ast.Value, t ast.Type, locationHasDefault bool) (bool, errors.Location, string) {
 	if v, ok := v.(*ast.Variable); ok {
 		for _, op := range c.ops {
 			if v2 := op.Vars.Get(v.Name); v2 != nil {
@@ -1406,7 +1409,16 @@ func validateValueType(c *opContext, v ast.Value, t ast.Type) (bool, errors.Loca
 						t2 = &ast.NonNull{OfType: t2}
 					}
 				}
-				if err == nil && !typeCanBeUsedAs(t2, t) {
+				// A nullable variable is allowed at a non-null location with a default
+				// value: when the variable is not provided, the location's default is
+				// used. Only the outer non-null wrapper is relaxed this way.
+				as := t
+				if nn, ok := as.(*ast.NonNull); ok && locationHasDefault {
+					if _, ok := t2.(*ast.NonNull); !ok {
+						as = nn.OfType
+					}
+				}
+				if err == nil && !typeCanBeUsedAs(t2, as) {
 					c.addErrMultiLoc([]errors.Location{v2.Loc, v.Loc}, "VariablesInAllowedPositionRule", "Variable %q of type %q used in position expecting type %q.", "$"+v.Name, t2, t)
 				}
 			}
@@ -1457,10 +1469,10 @@ func validateValueType(c *opContext, v ast.Value, t ast.Type) (bool, errors.Loca
 	case *ast.List:
 		list, ok := v.(*ast.ListValue)
 		if !ok {
-			return validateValueType(c, v, t.OfType) // single value instead of list
+			return validateValueType(c, v, t.OfType, false) // single value instead of list
 		}
 		for _, entry := range list.Values {
-			if ok, errLoc, reason := validateValueType(c, entry, t.OfType); !ok {
+			if ok, errLoc, reason := validateValueType(c, entry, t.OfType, false); !ok {
 				return false, errLoc, reason
 			}
 		}
@@ -1485,7 +1497,7 @@ func validateValueType(c *opContext, v ast.Value, t ast.Type) (bool, errors.Loca
 			if depReason, deprecated := deprecatedReason(iv.Directives); deprecated && c.validateDeprecated {
 				c.addErr(f.Name.Loc, "NoDeprecatedCustomRule", "The input field %s.%s is deprecated. %s", t.Name, iv.Name.Name, depReason)
 			}
-			if ok, errLoc, reason := validateValueType(c, f.Value, iv.Type); !ok {
+			if ok, errLoc, reason := validateValueType(c, f.Value, iv.Type, iv.Default != nil); !ok {
 				return false, errLoc, reason
 			}
 		}
@@ -1572,7 +1584,7 @@ func collectInputObjectValueIssues(c *opContext, obj *ast.ObjectValue, inputType
 		if decl == nil {
 			continue
 		}
-		if ok, errLoc, reason := validateValueType(c, field.Value, decl.Type); !ok {
+		if ok, errLoc, reason := validateValueType(c, field.Value, decl.Type, decl.Default != nil); !ok {
 			issues = append(issues, valueTypeIssue{loc: errLoc, message: reason})
 		}
 	}
