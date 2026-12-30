@@ -7,6 +7,7 @@
 * [BUGFIX] Support `extend type` object extensions without a field block (adding only interfaces or directives) per the GraphQL spec.
 * [BUGFIX] Return implemented interfaces (or `[]` when none) from `__Type.interfaces` introspection for `INTERFACE` types instead of `null`.
 * [BUGFIX] Include `specifiedByURL` on `__Type` in `Schema.ToJSON()` introspection output (adds `"specifiedByURL"` to serialized type entries, which may require updating existing introspection snapshot tests).
+* [BUGFIX] Reject duplicate field names within an object, interface, or input object definition, or within a single `extend type`, `extend interface`, or `extend input` body, instead of silently keeping the first declaration. Schemas that previously parsed with repeated field names now fail with a syntax error.
 
 ## [v1.11.2](https://github.com/graph-gophers/graphql-go/releases/tag/v1.11.2) Release v1.11.2
 
