@@ -1,6 +1,7 @@
 package graphql_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -6813,6 +6814,310 @@ func TestOneOfInputValidation(t *testing.T) {
 			`,
 		},
 	})
+}
+
+const oneOfIntrospectionSchema = `
+	schema {
+		query: Query
+	}
+
+	type Query {
+		search(by: SearchBy!): String
+		users: [User!]!
+	}
+
+	input SearchBy @oneOf {
+		id: ID
+		email: String
+	}
+
+	input ExtendedBy {
+		name: String
+	}
+
+	extend input ExtendedBy @oneOf {
+		email: String
+	}
+
+	input PlainInput {
+		id: ID
+	}
+
+	input Wrapped {
+		single: SearchBy
+		list: [SearchBy]!
+		plain: PlainInput
+	}
+
+	type User implements Node {
+		id: ID!
+	}
+
+	interface Node {
+		id: ID!
+	}
+
+	union Result = User
+
+	enum Color {
+		RED
+	}
+
+	scalar UUID
+`
+
+type oneOfIntrospectionResolver struct{}
+
+func (r *oneOfIntrospectionResolver) Search(args struct {
+	By struct {
+		ID    *graphql.ID
+		Email *string
+	}
+}) *string {
+	return nil
+}
+
+func (r *oneOfIntrospectionResolver) Users() []*oneOfIntrospectionUser {
+	return nil
+}
+
+type oneOfIntrospectionUser struct{}
+
+func (u *oneOfIntrospectionUser) ID() graphql.ID {
+	return ""
+}
+
+func TestOneOfIntrospection(t *testing.T) {
+	t.Parallel()
+
+	schema := graphql.MustParseSchema(oneOfIntrospectionSchema, &oneOfIntrospectionResolver{})
+
+	resp := schema.Exec(context.Background(), `
+		{
+			oneOf: __type(name: "SearchBy") { kind isOneOf }
+			extended: __type(name: "ExtendedBy") { kind isOneOf }
+			plain: __type(name: "PlainInput") { kind isOneOf }
+			object: __type(name: "User") { kind isOneOf }
+			interface: __type(name: "Node") { kind isOneOf }
+			union: __type(name: "Result") { kind isOneOf }
+			enum: __type(name: "Color") { kind isOneOf }
+			scalar: __type(name: "UUID") { kind isOneOf }
+			wrapped: __type(name: "Wrapped") {
+				inputFields {
+					name
+					type {
+						kind
+						isOneOf
+						ofType {
+							kind
+							isOneOf
+							ofType {
+								kind
+								isOneOf
+							}
+						}
+					}
+				}
+			}
+			output: __type(name: "Query") {
+				fields {
+					name
+					type {
+						kind
+						isOneOf
+						ofType {
+							kind
+							isOneOf
+							ofType {
+								kind
+								isOneOf
+							}
+						}
+					}
+				}
+			}
+		}
+	`, "", nil)
+	if len(resp.Errors) != 0 {
+		t.Fatalf("unexpected errors: %v", resp.Errors)
+	}
+
+	got, err := formatJSON(resp.Data)
+	if err != nil {
+		t.Fatalf("got: invalid JSON: %s", err)
+	}
+	want, err := formatJSON([]byte(`
+		{
+			"oneOf": { "kind": "INPUT_OBJECT", "isOneOf": true },
+			"extended": { "kind": "INPUT_OBJECT", "isOneOf": true },
+			"plain": { "kind": "INPUT_OBJECT", "isOneOf": false },
+			"object": { "kind": "OBJECT", "isOneOf": null },
+			"interface": { "kind": "INTERFACE", "isOneOf": null },
+			"union": { "kind": "UNION", "isOneOf": null },
+			"enum": { "kind": "ENUM", "isOneOf": null },
+			"scalar": { "kind": "SCALAR", "isOneOf": null },
+			"wrapped": {
+				"inputFields": [
+					{
+						"name": "single",
+						"type": { "kind": "INPUT_OBJECT", "isOneOf": true, "ofType": null }
+					},
+					{
+						"name": "list",
+						"type": {
+							"kind": "NON_NULL",
+							"isOneOf": null,
+							"ofType": {
+								"kind": "LIST",
+								"isOneOf": null,
+								"ofType": { "kind": "INPUT_OBJECT", "isOneOf": true }
+							}
+						}
+					},
+					{
+						"name": "plain",
+						"type": { "kind": "INPUT_OBJECT", "isOneOf": false, "ofType": null }
+					}
+				]
+			},
+			"output": {
+				"fields": [
+					{
+						"name": "search",
+						"type": { "kind": "SCALAR", "isOneOf": null, "ofType": null }
+					},
+					{
+						"name": "users",
+						"type": {
+							"kind": "NON_NULL",
+							"isOneOf": null,
+							"ofType": {
+								"kind": "LIST",
+								"isOneOf": null,
+								"ofType": { "kind": "NON_NULL", "isOneOf": null }
+							}
+						}
+					}
+				]
+			}
+		}
+	`))
+	if err != nil {
+		t.Fatalf("want: invalid JSON: %s", err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("got:  %s\nwant: %s", got, want)
+	}
+}
+
+func TestOneOfInspect(t *testing.T) {
+	t.Parallel()
+
+	schema := graphql.MustParseSchema(oneOfIntrospectionSchema, nil)
+
+	// Expected value for every input object in the schema. All other types must report nil.
+	want := map[string]bool{
+		"SearchBy":   true,
+		"ExtendedBy": true,
+		"PlainInput": false,
+		"Wrapped":    false,
+	}
+
+	seen := make(map[string]bool, len(want))
+	for _, typ := range schema.Inspect().Types() {
+		name := typ.Name()
+		if name == nil {
+			t.Fatal("introspection type without a name")
+		}
+		got := typ.IsOneOf()
+
+		if typ.Kind() != "INPUT_OBJECT" {
+			if got != nil {
+				t.Errorf("%s (%s): IsOneOf() = %v, want nil", *name, typ.Kind(), *got)
+			}
+			continue
+		}
+
+		expected, ok := want[*name]
+		if !ok {
+			t.Errorf("unexpected input object %q in schema", *name)
+			continue
+		}
+		seen[*name] = true
+		if got == nil {
+			t.Errorf("%s: IsOneOf() = nil, want %v", *name, expected)
+			continue
+		}
+		if *got != expected {
+			t.Errorf("%s: IsOneOf() = %v, want %v", *name, *got, expected)
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("input object %q not found in schema", name)
+		}
+	}
+}
+
+func TestToJSON_IncludesIsOneOf(t *testing.T) {
+	t.Parallel()
+
+	schema := graphql.MustParseSchema(oneOfIntrospectionSchema, nil)
+
+	j, err := schema.ToJSON()
+	if err != nil {
+		t.Fatalf("ToJSON failed: %s", err)
+	}
+
+	var result struct {
+		Schema struct {
+			Types []struct {
+				Kind    string `json:"kind"`
+				Name    string `json:"name"`
+				IsOneOf *bool  `json:"isOneOf"`
+			} `json:"types"`
+		} `json:"__schema"`
+	}
+	if err := json.Unmarshal(j, &result); err != nil {
+		t.Fatalf("failed to unmarshal ToJSON output: %s", err)
+	}
+
+	// Expected value for every input object in the schema. All other types must report null.
+	want := map[string]bool{
+		"SearchBy":   true,
+		"ExtendedBy": true,
+		"PlainInput": false,
+		"Wrapped":    false,
+	}
+
+	seen := make(map[string]bool, len(want))
+	for _, typ := range result.Schema.Types {
+		if typ.Kind != "INPUT_OBJECT" {
+			if typ.IsOneOf != nil {
+				t.Errorf("%s (%s): isOneOf = %v, want null", typ.Name, typ.Kind, *typ.IsOneOf)
+			}
+			continue
+		}
+
+		expected, ok := want[typ.Name]
+		if !ok {
+			t.Errorf("unexpected input object %q in schema", typ.Name)
+			continue
+		}
+		seen[typ.Name] = true
+		if typ.IsOneOf == nil {
+			t.Errorf("%s: isOneOf is missing, want %v", typ.Name, expected)
+			continue
+		}
+		if *typ.IsOneOf != expected {
+			t.Errorf("%s: isOneOf = %v, want %v", typ.Name, *typ.IsOneOf, expected)
+		}
+	}
+	for name := range want {
+		if !seen[name] {
+			t.Errorf("input object %q not found in ToJSON output", name)
+		}
+	}
 }
 
 type executableDescriptionsResolver struct{}
