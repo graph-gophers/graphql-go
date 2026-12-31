@@ -30,6 +30,12 @@ func (r *Request) Subscribe(ctx context.Context, s *resolvable.Schema, op *ast.O
 			err = applyErr
 			return
 		}
+		if r.PreExec != nil {
+			if errs := r.PreExec(ctx, sels); len(errs) != 0 {
+				r.Errs = append(r.Errs, errs...)
+				return
+			}
+		}
 		var fields []*fieldToExec
 		collectFieldsToResolve(sels, s, s.SubscriptionResolver, &fields, make(map[string]*fieldToExec))
 		f = fields[0]
