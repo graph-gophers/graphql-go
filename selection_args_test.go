@@ -147,6 +147,17 @@ func TestDecodeSelectedFieldArgs(t *testing.T) {
 			},
 		},
 		{
+			name:  "single value for list",
+			query: `query { parent { complexField(r: { start: 1, end: 5 }, colors: GREEN) } }`,
+			path:  "complexField",
+			expect: func(t *testing.T, v any) {
+				got := v.(*complexArgs)
+				if len(got.Colors) != 1 || got.Colors[0] != "GREEN" {
+					t.Errorf("colors mismatch: %#v", got.Colors)
+				}
+			},
+		},
+		{
 			name:  "complex",
 			query: `query { parent { complexField(r: { start: 1, end: 5 }, colors: [GREEN, BLUE]) } }`,
 			path:  "complexField",

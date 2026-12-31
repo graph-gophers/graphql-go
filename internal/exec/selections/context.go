@@ -246,9 +246,13 @@ func assignArg(dst reflect.Value, src any) error {
 			}
 		}
 	case reflect.Slice:
+		if src == nil {
+			return fmt.Errorf("cannot convert %T to slice", src)
+		}
 		sv := reflect.ValueOf(src)
 		if sv.Kind() != reflect.Slice {
-			return fmt.Errorf("cannot convert %T to slice", src)
+			// Match listPacker: a single non-null input is a one-element list.
+			sv = reflect.ValueOf([]any{src})
 		}
 		out := reflect.MakeSlice(dst.Type(), sv.Len(), sv.Len())
 		for i := 0; i < sv.Len(); i++ {
