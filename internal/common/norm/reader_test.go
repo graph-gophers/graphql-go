@@ -149,6 +149,36 @@ func TestReader_Read_TransformingInputs(t *testing.T) {
 			want: `\u{1F37A} { f(arg: "\U0001F37A") }`,
 		},
 		{
+			name: "escaped slash becomes plain slash",
+			in:   `{ f(arg: "a\/b") }`,
+			want: `{ f(arg: "a/b") }`,
+		},
+		{
+			name: "escaped backslash before slash unchanged",
+			in:   `{ f(arg: "a\\/b") }`,
+			want: `{ f(arg: "a\\/b") }`,
+		},
+		{
+			name: "escaped slash in block string unchanged",
+			in:   `{ f(arg: """a\/b""") }`,
+			want: `{ f(arg: """a\/b""") }`,
+		},
+		{
+			name: "go hex escape becomes sentinel",
+			in:   `{ f(arg: "\x41") }`,
+			want: `{ f(arg: "\u{}41") }`,
+		},
+		{
+			name: "go long unicode escape becomes sentinel",
+			in:   `{ f(arg: "\U0001F600") }`,
+			want: `{ f(arg: "\u{}0001F600") }`,
+		},
+		{
+			name: "go octal escape becomes sentinel",
+			in:   `{ f(arg: "\101") }`,
+			want: `{ f(arg: "\u{}01") }`,
+		},
+		{
 			name: "block string unchanged",
 			in:   `{ f(arg: """\u{1F37A}""") }`,
 			want: `{ f(arg: """\u{1F37A}""") }`,

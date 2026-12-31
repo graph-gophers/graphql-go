@@ -43,14 +43,34 @@ type reader struct {
 }
 
 // NewReader returns an [io.Reader] for src.
-// For sources without any \u escapes it returns [strings.Reader] directly.
-// Otherwise it returns a normalizing reader that rewrites GraphQL Unicode escapes.
+// For sources without any escapes that need rewriting it returns
+// [strings.Reader] directly. Otherwise it returns a normalizing reader
+// that rewrites GraphQL escapes into scanner-compatible forms.
 func NewReader(src string) io.Reader {
-	if !strings.Contains(src, `\u`) {
+	if !needsNormalization(src) {
 		return strings.NewReader(src)
 	}
 
 	return &reader{src: src}
+}
+
+// needsNormalization reports whether src may contain an escape sequence
+// whose GraphQL and Go meanings differ: \u (GraphQL Unicode forms), \/
+// (valid GraphQL, invalid Go), and \x, \U, and octal escapes (valid Go,
+// invalid GraphQL).
+func needsNormalization(src string) bool {
+	for i := 0; i+1 < len(src); i++ {
+		if src[i] != '\\' {
+			continue
+		}
+		switch c := src[i+1]; {
+		case c == 'u' || c == '/' || c == 'x' || c == 'U':
+			return true
+		case c >= '0' && c <= '9':
+			return true
+		}
+	}
+	return false
 }
 
 // Read reads from the source stream, normalizing Unicode escape sequences within GraphQL string literals.
@@ -144,6 +164,22 @@ func (r *reader) produceNext() {
 			r.pending = rewritten
 			r.i += consumed
 			return
+		}
+
+		if r.i+1 < len(r.src) {
+			switch c := r.src[r.i+1]; {
+			case c == '/':
+				// \/ is a valid GraphQL escape for '/', but not a Go escape.
+				r.pending = "/"
+				r.i += 2
+				return
+			case c == 'x' || c == 'U' || (c >= '0' && c <= '9'):
+				// Go-only escapes are not valid GraphQL. Rewrite to a
+				// sentinel the scanner rejects as an invalid char escape.
+				r.pending = `\u{}`
+				r.i += 2
+				return
+			}
 		}
 
 		if r.i+1 < len(r.src) {
